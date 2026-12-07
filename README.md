@@ -1,49 +1,80 @@
 # SER Pipeline - TESS / RAVDESS / SAVEE / CREMA-D
 
-Modularny pipeline PyTorch do przetwarzania, treningu i ewaluacji modeli
-rozpoznawania emocji z mowy (Speech Emotion Recognition, SER).
+Modularny pipeline PyTorch do przetwarzania, uczenia i oceny modeli
+rozpoznawania emocji z mowy (Speech Emotion Recognition, SER) na
+podstawie Mel-spektrogramów. Kod powstał na potrzeby pracy inżynierskiej
+*Wykorzystanie sztucznej inteligencji do analizy mowy ludzkiej*.
 
-**Kluczowe założenie projektu:** cztery obsługiwane zbiory danych
-(TESS, RAVDESS, SAVEE, CREMA-D) **nigdy nie są łączone**. Pipeline
-uruchamia PEŁNĄ KOMBINACJĘ dataset x model - każda z czterech
-architektur (`dscnn`, `headfusion_acnn`, `lstm`, `hierarchical_crnn`)
-jest trenowana i ewaluowana niezależnie na każdym z czterech zbiorów
-(16 eksperymentów łącznie). Każda kombinacja ma własne: parsowanie
-nazw plików, podział train/val/test, augmentację, model (z dopasowaną
-do liczby klas warstwą wyjściową) oraz komplet wyników zapisywany w
-`results/<NAZWA_DATASETU>/<NAZWA_MODELU>/`.
+Pipeline pozwala uczyć i oceniać kilka architektur w jednakowych warunkach
+(te same dane, podział, augmentacja i ustawienia uczenia), w tym model
+uwzględniający płeć mówcy (gender-aware) i model kontrolny bez informacji
+o płci.
+
+Obsługiwane tryby:
+
+- **pojedyncze korpusy** (domyślny) - każdy model jest uczony i oceniany
+  osobno na każdym z wybranych korpusów, z jego własną listą klas
+  (TESS, RAVDESS, SAVEE: 7 klas, CREMA-D: 6 klas),
+- **zbiór połączony** (`--combined`) - wszystkie cztery korpusy łączone
+  w jeden zbiór 6 klas (bez `Surprise`). Każdy korpus jest dzielony
+  osobno, a dopiero potem odpowiadające sobie części są łączone, więc
+  każdy korpus ma taki sam udział w części uczącej, walidacyjnej
+  i testowej.
+
+Warianty danych wejściowych:
+
+- nagrania surowe (domyślnie),
+- nagrania po VAD i preemfazie (`--preprocessed`, wymaga wcześniejszego
+  uruchomienia `preprocess_data.py`),
+- Mel-spektrogram z cechami dynamicznymi delta i delta-delta jako
+  3 kanały wejściowe (`--deltas`).
 
 ## Struktura projektu
 
 ```
 pipeline/
-├── data/                       # Surowe pliki .wav (do uzupełnienia przez użytkownika)
-│   ├── TESS/
-│   ├── RAVDESS/
-│   ├── SAVEE/
-│   └── CREMA-D/
-├── results/                    # Generowane automatycznie podczas treningu
-│   ├── TESS/<model>/
-│   ├── RAVDESS/<model>/
-│   ├── SAVEE/<model>/
-│   └── CREMA-D/<model>/
+├── data/                        # surowe nagrania .wav (do pobrania samodzielnie)
+│   ├── TESS/  RAVDESS/  SAVEE/  CREMA-D/
+├── data_preprocessed/           # nagrania po VAD i preemfazie (generowane)
+├── results/                     # wyniki uczenia (generowane)
 ├── ser_pipeline/
-│   ├── __init__.py
-│   ├── data_parsing.py         # Parsowanie nazw plików + mapowanie etykiet (1 na dataset)
-│   ├── audio_processing.py     # Ładowanie audio, padding/truncation, MFCC / Mel-spektrogram
-│   ├── augmentation.py         # White noise, pitch shift, time stretch (tylko train)
-│   ├── dataset.py              # Stratified split, torch Dataset, DataLoadery
-│   ├── model.py                # 4 architektury (DSCNN, ACNN, LSTM, hierarchiczny CRNN) + fabryka
-│   ├── engine.py                # Pętla treningowa, early stopping, checkpointing, raporty
-│   └── main.py                  # Orchestrator - uruchamia pełną kombinację dataset x model
-├── run.py                      # Punkt wejścia: `python run.py`
+│   ├── data_parsing.py          # etykiety emocji i płci z nazw plików, wspólne nazwy klas
+│   ├── preprocessing.py         # VAD i preemfaza (offline, przed uczeniem)
+│   ├── audio_processing.py      # wczytanie nagrania, długość 3 s, Mel-spektrogram, delty
+│   ├── augmentation.py          # szum biały, zmiana wysokości, zmiana tempa (tylko część ucząca)
+│   ├── dataset.py               # podział 70/15/15, zbiór połączony, DataLoadery
+│   ├── model.py                 # architektury sieci i rejestr modeli (MODEL_REGISTRY)
+│   ├── engine.py                # pętla uczenia, wczesne zatrzymanie, ocena, raporty
+│   ├── main.py                  # sterowanie eksperymentami, ziarna, katalogi wyników
+│   └── spectrogram_analysis.py  # wykresy porównawcze spektrogramów (narzędzie pomocnicze)
+├── run.py                       # uruchamianie eksperymentów z wiersza poleceń
+├── preprocess_data.py           # uruchamianie VAD i preemfazy
+├── aggregate_results.py         # średnia ± odchylenie standardowe z wielu ziaren
+├── trening_*.bat                # skrypty wsadowe serii eksperymentów (Windows)
+├── install.bat / install.sh     # instalacja środowiska (setup.* to te same skrypty)
 ├── requirements.txt
-└── README.md
+└── pyproject.toml
 ```
 
 ## Instalacja
 
+Wymagany Python 3.10+ (eksperymenty liczono na Pythonie 3.14).
+
 ```bash
+install.bat      # Windows
+./install.sh     # Linux
+```
+
+Skrypt tworzy środowisko wirtualne `venv/`, instaluje PyTorch 2.14.1
+(z CUDA 12.6, jeśli wykryje kartę NVIDIA, w przeciwnym razie wersję CPU)
+oraz pozostałe zależności z `requirements.txt`. Wersje bibliotek, od
+których zależą wartości cech (librosa, numba, numpy), są przypięte,
+ponieważ ich zmiana może zmienić wyniki.
+
+Instalacja ręczna:
+
+```bash
+pip install torch==2.14.1 --index-url https://download.pytorch.org/whl/cu126
 pip install -r requirements.txt
 ```
 
@@ -51,8 +82,8 @@ pip install -r requirements.txt
 
 ### Źródła i licencje
 
-Repozytorium **nie zawiera nagrań** - zawiera tylko kod, wyniki i wykresy.
-Każdy zbiór trzeba pobrać samodzielnie z oficjalnego źródła:
+Repozytorium **nie zawiera nagrań**. Każdy zbiór trzeba pobrać
+samodzielnie z oficjalnego źródła:
 
 | Zbiór   | Źródło | Licencja | Cytowanie |
 |---------|--------|----------|-----------|
@@ -67,167 +98,195 @@ Dane wykorzystano wyłącznie w celach naukowych i niekomercyjnych.
 (rejestracja SAVEE) nie pozwalają na ich dalsze udostępnianie w tej formie.
 Katalogi `data/*/` i `data_preprocessed/` są w `.gitignore`.
 
-### Układ katalogów
+### Układ katalogów i nazwy plików
 
-Rozpakuj zbiory, a następnie umieść
-je (lub podlinkuj) w katalogu `data/`, zgodnie z domyślną konfiguracją
-w `ser_pipeline/main.py` (`DATASET_ROOT_PATHS`). Struktura wewnętrzna
-folderów nie ma znaczenia - pliki `.wav` są wyszukiwane rekurencyjnie -
-liczy się wyłącznie **konwencja nazewnictwa plików** każdego zbioru:
+Rozpakuj zbiory do `data/TESS`, `data/RAVDESS`, `data/SAVEE` i
+`data/CREMA-D` (ścieżki w `ser_pipeline/main.py`, `DATASET_ROOT_PATHS`).
+Układ podkatalogów nie ma znaczenia - pliki `.wav` są wyszukiwane
+rekurencyjnie. Emocja i płeć mówcy są odczytywane z nazwy pliku:
 
-| Dataset  | Przykładowa nazwa pliku          | Pozycja kodu emocji                          |
-|----------|-----------------------------------|-----------------------------------------------|
-| TESS     | `OAF_back_angry.wav`             | ostatni token po `_`                          |
-| RAVDESS  | `03-01-06-01-02-01-12.wav`       | 3. pole (indeks 2) w numeracji myślnikowej    |
-| SAVEE    | `DC_a01.wav`                     | litery bezpośrednio po `_`, przed numerem     |
-| CREMA-D  | `1001_DFA_ANG_XX.wav`            | 3. pole (indeks 2) w numeracji podkreślnikowej|
+| Zbiór   | Przykładowa nazwa pliku    | Emocja                         | Płeć |
+|---------|----------------------------|--------------------------------|------|
+| TESS    | `OAF_back_angry.wav`       | ostatni token po `_`           | zawsze K |
+| RAVDESS | `03-01-06-01-02-01-12.wav` | 3. pole (indeks 2)             | parzystość numeru aktora (parzysty = K) |
+| SAVEE   | `DC_a01.wav`               | litery po `_`, przed numerem   | zawsze M |
+| CREMA-D | `1001_DFA_ANG_XX.wav`      | 3. pole (indeks 2)             | ID aktora wg `VideoDemographics.csv` (lista wpisana w kod) |
 
-Szczegółowe mapowanie oryginalnych kodów na czytelne nazwy emocji
-(`Angry`, `Happy`, `Sad`, `Neutral`, `Fear`, `Disgust`, `Surprise`,
-`Calm`) znajduje się w komentarzach i docstringach modułu
-`ser_pipeline/data_parsing.py`. Warto zwrócić uwagę na specyficzne
-przypadki:
+Szczególne przypadki (`ser_pipeline/data_parsing.py`):
 
-- **TESS**: kod `ps` (pleasant surprise) mapowany jest na `Surprise`.
-- **RAVDESS**: jako jedyny zbiór zawiera dodatkową klasę `Calm`. Domyślnie
-  (`merge_calm_into_neutral=True`) jest ona łączona z `Neutral`, zgodnie
-  z powszechną praktyką w literaturze SER - można to wyłączyć w
-  `parse_ravdess_filename`, aby zachować oryginalne 8 klas.
-- **SAVEE**: rozróżnienie `a` (anger) od `sa` (sadness) oraz `su`
-  (surprise) wymaga dopasowania pełnego prefiksu literowego, nie
-  pojedynczego znaku - stąd użycie wyrażenia regularnego.
-- **CREMA-D**: jako jedyny zbiór nie zawiera klasy `Surprise` - to jego
-  oryginalna, węższa taksonomia emocji (6 klas).
+- **TESS**: kod `ps` (pleasant surprise) jest mapowany na `Surprise`.
+- **RAVDESS**: klasa `Calm` jest domyślnie łączona z `Neutral`
+  (`merge_calm_into_neutral=True`).
+- **SAVEE**: kody `a`, `sa` i `su` rozróżniane są wyrażeniem regularnym
+  po pełnym prefiksie literowym.
+- **CREMA-D**: nie zawiera klasy `Surprise` (6 klas).
+- **Zbiór połączony**: klasa `Surprise` jest usuwana ze wszystkich
+  korpusów; zostaje 6 klas: `Angry`, `Disgust`, `Fear`, `Happy`,
+  `Neutral`, `Sad`.
+
+### VAD i preemfaza (opcjonalnie)
+
+```bash
+python preprocess_data.py                  # wszystkie 4 zbiory -> data_preprocessed/
+python preprocess_data.py --datasets SAVEE,TESS
+python preprocess_data.py --top-db 25      # inny próg ciszy (domyślnie 20 dB)
+python preprocess_data.py --clean          # najpierw usuń data_preprocessed/
+```
 
 ## Uruchomienie
 
 ```bash
-python run.py
+python run.py [opcje]
 ```
 
-Domyślnie `main()` uruchamia PEŁNĄ kombinację: wszystkie 4 modele x
-wszystkie 4 datasety (16 eksperymentów). Skrypt automatycznie pominie
-(z ostrzeżeniem) dataset, dla którego nie znaleziono katalogu w
-`data/`, i będzie kontynuował pracę dla pozostałych kombinacji. Błąd
-w trakcie jednej kombinacji (dataset, model) nie przerywa przetwarzania
-pozostałych.
+| Opcja | Znaczenie | Domyślnie |
+|-------|-----------|-----------|
+| `--models M1,M2` | wybrane modele (klucze z tabeli niżej) | wszystkie |
+| `--datasets D1,D2` | wybrane korpusy (ignorowane z `--combined`) | wszystkie |
+| `--combined` | zbiór połączony (6 klas) | wyłączone |
+| `--preprocessed` | dane z `data_preprocessed/` (VAD + preemfaza) | wyłączone |
+| `--deltas` | 3 kanały wejściowe: statyka + delta + delta-delta | wyłączone |
+| `--epochs N` | maksymalna liczba epok | 50 |
+| `--batch-size N` | rozmiar paczki | 32 |
+| `--seed N` | ziarno uczenia (podział danych jest zawsze ten sam) | 42 |
+| `--deterministic` | deterministyczne algorytmy CUDA (wolniej, ten sam seed = ten sam wynik) | wyłączone |
+| `--patience N` | cierpliwość wczesnego zatrzymania | 7 |
 
-Można ograniczyć zakres do wybranych modeli i/lub datasetów:
+**Uwaga:** wyniki w pracy uzyskano z ustawieniami
+`--epochs 150 --patience 15 --deterministic` i ziarnami 1, 2, 3, a nie
+z wartościami domyślnymi.
 
-```python
-from ser_pipeline.main import main
+Przykłady:
 
-main(model_names=["dscnn", "lstm"])              # tylko 2 architektury, wszystkie datasety
-main(dataset_names=["SAVEE"])                     # wszystkie modele, tylko SAVEE
-main(model_names=["headfusion_acnn"], dataset_names=["TESS", "CREMA-D"])
+```bash
+python run.py --combined --models dscnn,lstm --epochs 150 --patience 15 --seed 1 --deterministic
+python run.py --combined --preprocessed --models gender_aware_film --seed 2 --epochs 150 --patience 15 --deterministic
+python run.py --datasets RAVDESS,CREMA-D --models gender_aware_film,gender_aware_att_nogender --seed 3 --epochs 150 --patience 15 --deterministic
 ```
 
-Alternatywnie, pojedynczą kombinację (dataset, model) można
-przetworzyć programowo:
+Błąd w jednej kombinacji (korpus, model) nie przerywa pozostałych, a
+korpus bez katalogu w `data/` jest pomijany z ostrzeżeniem.
 
-```python
-from ser_pipeline.audio_processing import AudioProcessingConfig
-from ser_pipeline.augmentation import AugmentationConfig
-from ser_pipeline.engine import TrainingConfig
-from ser_pipeline.main import run_pipeline_for_dataset
+### Skrypty wsadowe (eksperymenty z pracy)
 
-run_pipeline_for_dataset(
-    dataset_name="RAVDESS",
-    root_dir="data/RAVDESS",
-    model_name="hierarchical_crnn",
-    audio_config=AudioProcessingConfig(feature_type="mfcc"),  # nadpisanie domyślnego Mel-spektrogramu
-    augmentation_config=AugmentationConfig(),
-    training_config=TrainingConfig(num_epochs=30),
-)
-```
+Serie eksperymentów uruchamiano skryptami wsadowymi (Windows). Każdy
+uczy modele z ziarnami 1-3 w trybie deterministycznym (limit 150 epok,
+cierpliwość 15), zapisuje log do pliku `.log` i na końcu wywołuje
+`aggregate_results.py`.
+
+| Skrypt | Eksperymenty | Rozdział pracy |
+|--------|--------------|----------------|
+| `trening_patience15.bat` | modele z literatury i model `gender_aware` na zbiorze połączonym, trzy warianty danych | 5.2 |
+| `trening_patience15_dokoncz.bat` | dokończenie przerwanej serii z `trening_patience15.bat` | 5.2 |
+| `trening_gender_warianty.bat` | warianty modelu z płcią (ablacja) i model kontrolny na zbiorze połączonym | 5.3 |
+| `trening_gender_film.bat` | model ulepszony i kontrolny na wariantach z VAD i z deltami | 5.2, 5.3 |
+| `trening_per_dataset.bat` | 7 modeli na korpusach RAVDESS i CREMA-D | 5.4 |
 
 ## Wyniki
 
-Dla każdej kombinacji (dataset, model), w
-`results/<NAZWA_DATASETU>/<NAZWA_MODELU>/` zapisywane są:
+Wyniki trafiają do katalogu zależnego od trybu i wariantu danych:
 
-- `best_model.pt` - wagi modelu z najlepszą epoką (najniższy val_loss).
-- `training_log.csv` - historia strat/dokładności per epoka.
-- `classification_report.json` - precision/recall/F1 per klasa (zbiór testowy).
-- `confusion_matrix.png` - macierz pomyłek na zbiorze testowym.
-- `label_mapping.json` - mapowanie indeksów klas na nazwy emocji.
+```
+results/<tryb><wariant>[_patience<N>]/[<KORPUS>/]<MODEL>/[seed_<N>/]
+```
 
-## Konfiguracja
+- `<tryb>`: `combined` albo `per_dataset` (wtedy dochodzi podkatalog
+  `<KORPUS>/`),
+- `<wariant>`: pusty (dane surowe), `_filtry` (`--preprocessed`),
+  `_deltas` (`--deltas`) albo `_filtry_deltas`,
+- `_patience<N>`: dopisywane, gdy cierpliwość jest inna niż domyślna (7),
+- `seed_<N>/`: dopisywane, gdy ziarno jest inne niż domyślne (42).
 
-Główne parametry pipeline'u ustawiane są w `ser_pipeline/main.py::main()`:
+Przykład: `results/combined_filtry_patience15/gender_aware_film/seed_2/`.
 
-- `AudioProcessingConfig` - częstotliwość próbkowania, długość nagrania,
-  typ cech (`"melspectrogram"` **[domyślnie]** lub `"mfcc"`), liczba
-  pasm Mel / współczynników MFCC. Mel-spektrogram jest domyślną
-  konfiguracją, ponieważ zachowuje więcej informacji widmowej niż MFCC
-  (który dodatkowo kompresuje widmo przez transformatę DCT), co zwykle
-  daje lepsze wyniki przy architekturach CNN/CRNN.
-- `AugmentationConfig` - prawdopodobieństwo i zakresy augmentacji
-  (white noise / pitch shift / time stretch), stosowanej tylko do train.
-- `TrainingConfig` - liczba epok, learning rate, cierpliwość early
-  stoppingu, urządzenie obliczeniowe.
+Pliki każdego przebiegu:
+
+- `best_model.pt` - wagi z epoki o najmniejszej stracie walidacyjnej,
+- `training_log.csv` - strata i dokładność w kolejnych epokach,
+- `classification_report.json` - precision / recall / F1 dla każdej klasy
+  (zbiór testowy),
+- `confusion_matrix.png` - macierz pomyłek na zbiorze testowym,
+- `gender_report.json` - dokładność emocji osobno dla nagrań kobiet
+  i mężczyzn, a dla modeli z zadaniem płci także dokładność rozpoznawania
+  płci,
+- `label_mapping.json` - numery klas i nazwy emocji,
+- `run_config.json` - ustawienia przebiegu (grupa wyników, ziarno, liczba
+  epok, rozmiar paczki, współczynnik uczenia, cierpliwość).
+
+Zestawienie wyników z wielu ziaren (średnia ± odchylenie standardowe):
+
+```bash
+python aggregate_results.py                     # katalog results/
+python aggregate_results.py --seeds 1,2,3       # tylko wybrane ziarna
+python aggregate_results.py --csv summary.csv   # zapis do CSV
+```
 
 ## Architektury modeli
 
-Wszystkie modele znajdują się w jednym pliku `ser_pipeline/model.py` i
-współdzielą ten sam kontrakt: wejście `(batch, 1, n_features, n_frames)`,
-wyjście - tensor logitów `(batch, num_classes)`. Dzięki temu są w pełni
-wymienne w pętli treningowej `engine.py`, a `num_classes` oraz
-`input_freq_dim` są zawsze wyliczane dynamicznie na podstawie bieżącego
-datasetu i konfiguracji audio.
+Wszystkie modele znajdują się w `ser_pipeline/model.py`. Wejście ma
+postać `(batch, kanały, pasma_mel, ramki)`, a wyjście to logity emocji
+`(batch, num_classes)`. Liczba klas i wymiar wejścia są wyliczane
+z bieżącego zbioru i ustawień, więc modele są wymienne w pętli uczenia.
 
-| Klucz w `MODEL_REGISTRY` | Klasa                        | Architektura |
-|---------------------------|-------------------------------|---------------|
-| `"dscnn"`                 | `DSCNNEmotionClassifier`      | Deep Stride CNN (Wani et al., 2020) - 5 warstw konwolucyjnych ze stride=2 zamiast poolingu, zakończone globalnym adaptacyjnym poolingiem. |
-| `"headfusion_acnn"`       | `HeadFusionACNN`              | ACNN z równoległymi ścieżkami konwolucyjnymi i mechanizmem uwagi Head Fusion (Xu et al., 2020). |
-| `"lstm"`                  | `KumbharLSTMClassifier`       | Lekki model sekwencyjny: 1-warstwowy LSTM + głęboki klasyfikator Dense (Kumbhar et al., 2019). |
-| `"hierarchical_crnn"`     | `HierarchicalMultiTaskCRNN`   | Hierarchiczny CRNN z uwagą i fuzją cech coarse/fine (na podst. 3D-HMTL); trenowany z połączoną funkcją straty coarse/fine (patrz niżej), ale `forward()` zwraca logity zadania precyzyjnego, więc pozostaje zgodny z jednozadaniową ewaluacją. |
+| Klucz w `MODEL_REGISTRY` | Nazwa w pracy | Opis |
+|--------------------------|---------------|------|
+| `dscnn` | DSCNN | Deep Stride CNN (Wani i in., 2020) - warstwy splotowe z krokiem 2 zamiast poolingu |
+| `headfusion_acnn` | ACNN | sieć splotowa z mechanizmem uwagi *head fusion* (Xu i in., 2020) |
+| `lstm` | LSTM | jednowarstwowy LSTM z klasyfikatorem gęstym (Kumbhar i in., 2019) |
+| `hierarchical_crnn` | hierarchiczny CRNN | CRNN z uwagą, uczony wielozadaniowo: grupa emocji + emocja |
+| `gender_aware` | model wyjściowy | CNN-LSTM z głowicą płci; ostatni krok LSTM, cechy płci doklejane do cech emocji |
+| `gender_aware_detach` | - (ablacja) | jak `gender_aware`, z odciętym gradientem emocji od głowicy płci |
+| `gender_aware_att` | - (ablacja) | jak `gender_aware_detach`, z warstwą uwagi zamiast ostatniego kroku LSTM |
+| `gender_aware_film` | model ulepszony | jak `gender_aware_att`, z fuzją FiLM (płeć skaluje i przesuwa cechy emocji) |
+| `gender_aware_att_nogender` | model kontrolny | ta sama budowa co model ulepszony, ale bez zadania płci i bez fuzji |
 
-Projekt NIE definiuje żadnego "domyślnego" modelu - orchestrator z
-zasady uruchamia KAżDą z powyższych czterech architektur na KAżDYM z
-czterech datasetów, aby porównać ich względną skuteczność (patrz
-sekcja "Uruchomienie" powyżej).
+Pierwsze cztery architektury zaadaptowano z literatury do wspólnego
+wejścia: stałe liczby klas i rozmiary wejścia zastąpiono parametrami
+(`num_classes`, `input_freq_dim`) albo globalnym adaptacyjnym poolingiem.
+Szczegóły są w docstringach `model.py`.
 
-Wszystkie cztery architektury (`dscnn`, `headfusion_acnn`, `lstm`,
-`hierarchical_crnn`) zostały zaadaptowane z osobnych implementacji do
-wspólnego interfejsu pipeline'u - zahardkodowane liczby klas i wymiary
-wejściowe (np. obraz 256x256, sekwencja 39 MFCC, mapa 3x300x40)
-zastąpiono parametrami dynamicznymi (`num_classes`, `input_freq_dim`)
-lub operacjami niezależnymi od rozmiaru wejścia (globalny adaptacyjny
-pooling). Szczegóły adaptacji każdego modelu opisane są w docstringach
-w `ser_pipeline/model.py`.
+### Uczenie wielozadaniowe
 
-### Połączona funkcja straty dla modeli wielozadaniowych (multi-task)
-
-`HierarchicalMultiTaskCRNN` implementuje metodę `forward_multitask()`,
-zwracającą parę `(coarse_logits, fine_logits)`. Ponieważ żaden z czterech
-datasetów nie definiuje własnej hierarchii emocji, etykieta zgrubna
-("coarse") jest wyprowadzana automatycznie z etykiety precyzyjnej według
-podziału wg walencji (`data_parsing.COARSE_EMOTION_MAP`):
-
-- **Negative**: Angry, Disgust, Fear, Sad
-- **Positive**: Happy, Surprise
-- **Neutral**: Neutral, Calm
-
-`dataset.SpeechEmotionDataset` zwraca dla każdej próbki trójkę
-`(features, fine_label, coarse_label)`. `engine._run_one_epoch`
-automatycznie wykrywa modele z metodą `forward_multitask` (przez
-`hasattr`) i podczas treningu/walidacji liczy połączoną funkcję straty:
+Modele z metodą `forward_multitask()` (`hierarchical_crnn` i modele
+`gender_aware*` z zadaniem płci) zwracają parę
+`(logity_zadania_pomocniczego, logity_emocji)` i są uczone łączną stratą:
 
 ```
-L = multitask_alpha * L_coarse + (1 - multitask_alpha) * L_fine
+L = multitask_alpha * L_pomocnicze + (1 - multitask_alpha) * L_emocje
 ```
 
-Waga `multitask_alpha` (domyślnie `0.2`, zgodnie z optymalną wartością
-wyznaczoną empirycznie w oryginalnej pracy o 3D-HMTL) jest konfigurowana
-w `TrainingConfig.multitask_alpha`:
+z `multitask_alpha = 0.2` (`TrainingConfig.multitask_alpha`). Zadaniem
+pomocniczym jest:
 
-```python
-training_config = TrainingConfig(multitask_alpha=0.3)
+- dla `hierarchical_crnn` - grupa emocji (`data_parsing.COARSE_EMOTION_MAP`):
+  Negative (Angry, Disgust, Fear, Sad), Positive (Happy, Surprise),
+  Neutral (Neutral, Calm),
+- dla modeli `gender_aware*` - płeć mówcy.
+
+Pozostałe modele są uczone zwykłą stratą `CrossEntropyLoss`. Ocena na
+zbiorze testowym zawsze dotyczy emocji.
+
+## Konfiguracja
+
+Parametry ustawia się w klasach konfiguracyjnych (`ser_pipeline/`):
+
+- `AudioProcessingConfig` (`audio_processing.py`) - 16 kHz mono, długość
+  wejścia 3 s, okno FFT 1024 (okno Hanna), przesunięcie 256, 128 pasm
+  melowych do 8 kHz,
+- `PreprocessingConfig` (`preprocessing.py`) - próg VAD 20 dB, współczynnik
+  preemfazy 0,97,
+- `AugmentationConfig` (`augmentation.py`) - z prawdopodobieństwem 0,5
+  jedna z metod: szum biały (amplituda 0,005), zmiana wysokości
+  (±2 półtony), zmiana tempa (0,9-1,1); tylko część ucząca,
+- `TrainingConfig` (`engine.py`) - Adam (lr 1e-3, weight decay 1e-5),
+  liczba epok, cierpliwość wczesnego zatrzymania (kryterium: strata
+  walidacyjna), `multitask_alpha`.
+
+## Narzędzie pomocnicze
+
+`ser_pipeline/spectrogram_analysis.py` rysuje porównanie Mel-spektrogramu
+nagrania przed i po VAD oraz preemfazie:
+
+```bash
+python -m ser_pipeline.spectrogram_analysis sciezka.wav "Tytuł" --save wynik.png
 ```
-
-Modele bez metody `forward_multitask` ignorują etykietę zgrubną i
-trenowane są zwykłą, jednozadaniową stratą `CrossEntropyLoss` - bez
-żadnej zmiany zachowania względem poprzedniej wersji pipeline'u.
-Ewaluacja testowa (`evaluate_and_report`) zawsze odbywa się względem
-rzeczywistej, precyzyjnej taksonomii klas datasetu.

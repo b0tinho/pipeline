@@ -14,8 +14,8 @@ fi
 
 # Sprawdz czy CUDA GPU jest dostepna
 if command -v nvidia-smi &> /dev/null; then
-    echo "GPU NVIDIA wykryta - instalacja PyTorch z CUDA 11.8."
-    TORCH_INDEX="--index-url https://download.pytorch.org/whl/cu118"
+    echo "GPU NVIDIA wykryta - instalacja PyTorch z CUDA 12.6."
+    TORCH_INDEX="--index-url https://download.pytorch.org/whl/cu126"
 else
     echo "Brak GPU NVIDIA - instalacja PyTorch CPU."
     TORCH_INDEX=""
@@ -58,7 +58,7 @@ source venv/bin/activate
 echo ""
 echo "Instalacja PyTorch..."
 pip install --upgrade pip --quiet
-pip install $TORCH_INDEX torch torchvision torchaudio --quiet || echo "[UWAGA] Instalacja PyTorch nie powiodla sie."
+pip install $TORCH_INDEX torch==2.14.1 torchvision torchaudio --quiet || echo "[UWAGA] Instalacja PyTorch nie powiodla sie."
 
 # Instalacja reszty zaleznosci
 echo ""

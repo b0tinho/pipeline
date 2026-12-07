@@ -1,6 +1,10 @@
 # Wersje przypięte do środowiska, na którym liczono eksperymenty (maszyna zdalna).
 # librosa 1.0.1 zgłasza niegroźne ostrzeżenie numba "invalid value encountered
 # in cast" przy pitch shift / time stretch - wynik augmentacji jest poprawny.
+# torch: na maszynie zdalnej 2.14.1+cu126 (Python 3.14). Wersje z CUDA instaluja
+# skrypty install/setup z indeksu https://download.pytorch.org/whl/cu126;
+# "==2.14.1" pasuje takze do 2.14.1+cu126, wiec pip jej nie podmienia.
+torch==2.14.1
 librosa==1.0.1
 numba==0.68.1
 numpy==2.5.5
