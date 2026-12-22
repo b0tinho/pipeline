@@ -8,15 +8,12 @@ eksperymencie (np. `combined_deltas/gender_aware`,
 `per_dataset/TESS/lstm`). Przebiegi z roznymi seedami tego samego
 eksperymentu leza w podfolderach `seed_<N>/` (patrz `ser_pipeline/main.py`).
 
-Domyslnie liczone sa tylko przebiegi z `run_config.json`, czyli wykonane
-po wprowadzeniu `--seed` (2026-11-20). Starsze wyniki (bez tego pliku)
-mozna dolaczyc flaga `--include-legacy`.
+Liczone sa tylko przebiegi z zapisanymi ustawieniami (`run_config.json`).
 
 Uzycie:
     python aggregate_results.py                     # results/
-    python aggregate_results.py wyniki              # inny katalog
+    python aggregate_results.py inny_katalog        # inny katalog
     python aggregate_results.py --seeds 1,2,3       # tylko wybrane seedy
-    python aggregate_results.py --include-legacy    # z wynikami sprzed --seed
     python aggregate_results.py --csv summary.csv   # zapis do CSV
 
 Kolumny:
@@ -28,7 +25,7 @@ Kolumny:
     gender  accuracy glowicy plci (tylko modele z gender_head)
     emo_F   accuracy emocji na nagraniach kobiet  (z `gender_report.json`,
     emo_M   accuracy emocji na nagraniach mezczyzn  sekcja `emotion_by_gender`;
-    gap_FM  emo_F - emo_M                           przebiegi od 2026-11-26)
+    gap_FM  emo_F - emo_M                           jesli jest zapisana)
 """
 
 from __future__ import annotations
@@ -43,7 +40,6 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 SEED_DIR_PATTERN = re.compile(r"^seed_(\d+)$")
-LEGACY_SEED = 42
 
 
 @dataclass
@@ -53,7 +49,6 @@ class RunResult:
     group: str
     model: str
     seed: int
-    legacy: bool
     accuracy: float
     macro_f1: float
     best_epoch: int | None
@@ -83,16 +78,9 @@ def _load_run(run_dir: Path, root: Path) -> RunResult:
     if seed_match:
         parts = parts[:-1]
 
-    config_path = run_dir / "run_config.json"
-    config: dict = {}
-    if config_path.exists():
-        with open(config_path, encoding="utf-8") as f:
-            config = json.load(f)
-
-    if seed_match:
-        seed = int(seed_match.group(1))
-    else:
-        seed = int(config.get("seed", LEGACY_SEED))
+    with open(run_dir / "run_config.json", encoding="utf-8") as f:
+        config = json.load(f)
+    seed = int(seed_match.group(1)) if seed_match else int(config["seed"])
 
     with open(run_dir / "classification_report.json", encoding="utf-8") as f:
         report = json.load(f)
@@ -112,7 +100,6 @@ def _load_run(run_dir: Path, root: Path) -> RunResult:
         group="/".join(parts[:-1]) or ".",
         model=parts[-1],
         seed=seed,
-        legacy=not config,
         accuracy=float(report["accuracy"]),
         macro_f1=float(report["macro avg"]["f1-score"]),
         best_epoch=best_epoch,
@@ -124,15 +111,13 @@ def _load_run(run_dir: Path, root: Path) -> RunResult:
     )
 
 
-def collect_runs(
-    root: Path, seeds: set[int] | None, include_legacy: bool
-) -> list[RunResult]:
+def collect_runs(root: Path, seeds: set[int] | None) -> list[RunResult]:
     """Zbiera wszystkie przebiegi spelniajace filtry."""
     runs = []
     for report_path in sorted(root.rglob("classification_report.json")):
-        run = _load_run(report_path.parent, root)
-        if run.legacy and not include_legacy:
+        if not (report_path.parent / "run_config.json").exists():
             continue
+        run = _load_run(report_path.parent, root)
         if seeds is not None and run.seed not in seeds:
             continue
         runs.append(run)
@@ -199,9 +184,7 @@ def summarize(runs: list[RunResult]) -> list[dict]:
             "group": group,
             "model": model,
             "n": len(items),
-            "seeds": ",".join(
-                f"{r.seed}{'*' if r.legacy else ''}" for r in items
-            ),
+            "seeds": ",".join(str(r.seed) for r in items),
             "acc": _mean_std([r.accuracy for r in items]),
             "F1": _mean_std([r.macro_f1 for r in items]),
             "best_ep": _mean([r.best_epoch for r in items]),
@@ -276,11 +259,6 @@ def main() -> None:
         help="Tylko wybrane seedy, np. 1,2,3 (domyslnie: wszystkie)",
     )
     parser.add_argument(
-        "--include-legacy", action="store_true",
-        help="Dolacz przebiegi bez run_config.json (sprzed --seed), "
-             "oznaczone gwiazdka jako seed 42*",
-    )
-    parser.add_argument(
         "--csv", type=Path, default=None,
         help="Zapisz tabele do pliku CSV",
     )
@@ -290,10 +268,9 @@ def main() -> None:
     if not root.is_dir():
         parser.error(f"Katalog '{root}' nie istnieje")
 
-    runs = collect_runs(root, args.seeds, args.include_legacy)
+    runs = collect_runs(root, args.seeds)
     if not runs:
-        hint = "" if args.include_legacy else " (sprobuj --include-legacy)"
-        print(f"Brak przebiegow w '{root}' spelniajacych filtry{hint}.")
+        print(f"Brak przebiegow w '{root}' spelniajacych filtry.")
         return
 
     rows = summarize(runs)

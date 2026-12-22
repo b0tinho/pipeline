@@ -1,7 +1,8 @@
 """
 Podział danych (train/val/test) ze stratyfikacją oraz niestandardowa
-klasa `torch.utils.data.Dataset` i budowa DataLoaderów dla pojedynczego,
-niezależnie przetwarzanego zbioru danych SER.
+klasa `torch.utils.data.Dataset` i budowa DataLoaderów dla pojedynczego
+korpusu (`build_dataloaders`) i zbioru połączonego
+(`build_combined_dataloaders`).
 """
 
 from __future__ import annotations
@@ -22,7 +23,7 @@ from .audio_processing import (
     pad_or_truncate,
 )
 from .augmentation import AudioAugmenter
-from .data_parsing import map_to_coarse_emotion
+from .data_parsing import load_dataset_dataframe, map_to_coarse_emotion
 
 
 def stratified_split(
@@ -44,8 +45,7 @@ def stratified_split(
     pozostaje zbliżony do rozkładu w oryginalnym zbiorze.
 
     Args:
-        dataframe: Ramka danych pojedynczego datasetu (nigdy połączona
-            z innymi datasetami).
+        dataframe: Ramka danych pojedynczego datasetu.
         label_column: Nazwa kolumny z etykietami emocji.
         test_size: Ułamek całości danych przeznaczony na zbiór testowy.
         val_size: Ułamek CAŁEGO zbioru (nie pozostałości) przeznaczony
@@ -77,11 +77,11 @@ def stratified_split(
 
 class SpeechEmotionDataset(Dataset):
     """Niestandardowy PyTorch `Dataset` obsługujący pojedynczy split
-    (train/val/test) JEDNEGO zbioru danych SER.
+    (train/val/test) korpusu albo zbioru połączonego.
 
     Odpowiada za: wczytanie pliku audio, opcjonalną augmentację (tylko
     dla splitu treningowego), ujednolicenie długości nagrania oraz
-    ekstrakcję cech (MFCC lub Mel-spektrogram) wraz ze standaryzacją.
+    wyznaczenie Mel-spektrogramu wraz ze standaryzacją.
 
     Każda próbka zwraca czwórkę:
         (features, fine_label, coarse_label, gender_label)
@@ -107,8 +107,8 @@ class SpeechEmotionDataset(Dataset):
     ) -> None:
         """
         Args:
-            dataframe: Ramka danych ze ścieżkami plików i etykietami,
-                należąca do JEDNEGO datasetu i JEDNEGO splitu.
+            dataframe: Ramka danych ze ścieżkami plików i etykietami
+                jednego splitu.
             label_encoder: `LabelEncoder` dopasowany do pełnego zestawu
                 etykiet precyzyjnych danego datasetu (współdzielony
                 między splitami, aby indeksy klas były spójne).
@@ -180,9 +180,7 @@ class DataLoaders:
     label_encoder: LabelEncoder
     num_classes: int
     coarse_label_encoder: LabelEncoder
-    num_coarse_classes: int
     gender_label_encoder: LabelEncoder
-    num_gender_classes: int
 
 
 def build_dataloaders(
@@ -295,14 +293,12 @@ def build_dataloaders(
         label_encoder=label_encoder,
         num_classes=len(label_encoder.classes_),
         coarse_label_encoder=coarse_label_encoder,
-        num_coarse_classes=len(coarse_label_encoder.classes_),
         gender_label_encoder=gender_label_encoder,
-        num_gender_classes=len(gender_label_encoder.classes_),
     )
 
 
 # ---------------------------------------------------------------------------
-# Tryb COMBINED: laczenie wszystkich datasetow z ochrona przed speaker leakage
+# Tryb COMBINED: laczenie wszystkich datasetow
 # ---------------------------------------------------------------------------
 COMMON_EMOTION_CLASSES = [
     "Angry", "Disgust", "Fear", "Happy", "Neutral", "Sad",
@@ -323,15 +319,15 @@ def build_combined_dataloaders(
 
     Kazdy zbior jest NAJPIERW dzielony na train/val/test OSOBNO
     (stratyfikacja wewnatrz datasetu), a dopiero potem odpowiednie
-    splity sa laczone. Dzieki temu glos tego samego aktora nigdy nie
-    trafia jednoczesnie do train i test (ochrona przed speaker leakage).
+    splity sa laczone. Dzieki temu kazdy korpus ma taki sam udzial
+    w czesci uczacej, walidacyjnej i testowej. Podzial jest losowy po
+    nagraniach, a nie po mowcach, wiec nagrania tego samego mowcy moga
+    trafic i do train, i do test (ocena zalezna od mowcy).
 
     Wszystkie datasety sa filtrowane do wspolnych 6 klas emocji
     (COMMON_EMOTION_CLASSES) - klasa Surprise jest usuwana z TESS,
     RAVDESS i SAVEE, poniewaz nie wystepuje w CREMA-D.
     """
-    from .data_parsing import load_dataset_dataframe  # noqa: F811
-
     all_train_dfs = []
     all_val_dfs = []
     all_test_dfs = []
@@ -419,7 +415,5 @@ def build_combined_dataloaders(
         label_encoder=label_encoder,
         num_classes=len(label_encoder.classes_),
         coarse_label_encoder=coarse_label_encoder,
-        num_coarse_classes=len(coarse_label_encoder.classes_),
         gender_label_encoder=gender_label_encoder,
-        num_gender_classes=len(gender_label_encoder.classes_),
     )

@@ -2,7 +2,7 @@
 rem Warianty gender_aware (ablacja), combined surowe, seedy 1-3.
 rem Ta sama procedura co wyniki glowne: patience 15, limit 150 epok,
 rem tryb deterministyczny -> results\combined_patience15\<MODEL>\seed_<N>,
-rem obok dotychczasowych 5 modeli.
+rem obok modeli z trening_patience15.bat.
 rem
 rem   gender_aware_detach        - odciety gradient emocji od glowicy plci
 rem   gender_aware_att           - detach + uwaga zamiast ostatniego kroku LSTM

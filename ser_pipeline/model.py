@@ -1,55 +1,34 @@
 """
 Architektury sieci neuronowych do rozpoznawania emocji z mowy (SER).
 
-Moduł zawiera zestaw modeli scalonych do wspólnego interfejsu
-pipeline'u:
+Wspólny interfejs wszystkich modeli:
+    - wejście: tensor `(batch, kanały, n_mels, n_frames)` z
+      `dataset.SpeechEmotionDataset` - 1 kanał (Mel-spektrogram) lub
+      3 kanały (statyka + delta + delta-delta),
+    - wyjście `forward()`: logity emocji `(batch, num_classes)`.
 
-    - Wejście: tensor `(batch, 1, n_features, n_frames)` - dokładnie
-      taki, jaki produkuje `dataset.SpeechEmotionDataset` (MFCC lub
-      Mel-spektrogram, jeden kanał).
-    - Wyjście: tensor logitów `(batch, num_classes)`, gdzie
-      `num_classes` jest parametrem konstruktora dopasowywanym
-      dynamicznie do liczby unikalnych klas emocji w aktualnie
-      przetwarzanym datasecie (patrz `main.run_pipeline_for_dataset`).
+Modele z literatury:
+    - `DSCNNEmotionClassifier`    - Deep Stride CNN (Wani et al., 2020),
+    - `HeadFusionACNN`            - ACNN z uwagą head fusion (Xu et al., 2020),
+    - `KumbharLSTMClassifier`     - LSTM + Dense (Kumbhar et al., 2019),
+    - `HierarchicalMultiTaskCRNN` - hierarchiczny CRNN (na podst. 3D-HMTL).
 
-Dostępne architektury:
-    - `DSCNNEmotionClassifier`     - Deep Stride CNN (Wani et al., 2020).
-    - `HeadFusionACNN`             - ACNN z mechanizmem Head Fusion Attention
-                                      (Xu et al., 2020).
-    - `KumbharLSTMClassifier`      - lekki klasyfikator LSTM + Dense
-                                      (Kumbhar et al., 2019).
-    - `HierarchicalMultiTaskCRNN`  - hierarchiczny, wielozadaniowy CRNN
-                                      z uwagą i fuzją cech (na podst. 3D-HMTL).
+Model uwzględniający płeć mówcy:
+    - `GenderAwareSERModel`       - model wyjściowy,
+    - `GenderAwareDetach`, `GenderAwareAtt` - warianty pośrednie (ablacja),
+    - `GenderAwareFiLM`           - model ulepszony,
+    - `GenderAwareAttNoGender`    - model kontrolny bez informacji o płci.
 
-Moduł NIE definiuje żadnego "domyślnego" modelu projektu - orchestrator
-(`main.py`) uruchamia KAżDY z powyższych czterech modeli na KAżDYM z
-czterech datasetów (pełna kombinacja dataset x model), aby porównać ich
-względną skuteczność.
+Architektury z literatury zaadaptowano do wspólnego interfejsu:
+    1. Stałą liczbę klas wyjściowych zastąpiono parametrem `num_classes`.
+    2. Stałe wymiary wejścia zastąpiono globalnym adaptacyjnym poolingiem
+       albo parametrem `input_freq_dim` (`AudioProcessingConfig.feature_dim`).
+    3. `forward()` zawsze zwraca pojedynczy tensor logitów emocji. Modele
+       wielozadaniowe mają dodatkowo `forward_multitask()`, zwracające
+       parę (logity zadania pomocniczego, logity emocji); `engine.py`
+       wykrywa tę metodę i używa łącznej straty.
 
-Modele te zostały zaimportowane z osobnych plików (`model_3d_hmtl.py`,
-`model_dscnn.py`, `model_headfusion.py`, `model_lstm.py`) i scalone
-tutaj w jednym miejscu. W procesie scalania zaadaptowano je do
-pipeline'u w następujący sposób:
-
-    1. Zahardkodowaną liczbę klas wyjściowych (`num_emotions=4` itp.)
-       zastąpiono parametrem `num_classes`, przekazywanym dynamicznie
-       przez orchestrator (`main.py`) na podstawie liczby unikalnych
-       etykiet w bieżącym datasecie.
-    2. Zahardkodowane wymiary wejściowe (np. obraz 256x256, mapa cech
-       40 pasm Mel x 300 klatek w 3 kanałach) zastąpiono albo
-       operacjami niezależnymi od rozmiaru przestrzennego (globalny
-       adaptacyjny pooling), albo parametrem `input_freq_dim`
-       wyliczanym dynamicznie z konfiguracji audio
-       (`AudioProcessingConfig.feature_dim`).
-    3. Niejednorodne sygnatury `forward()` (niektóre zwracały krotki
-       `(None, logits)` lub `(coarse, fine)`) sprowadzono do wspólnego
-       kontraktu: `forward()` zwraca zawsze pojedynczy tensor logitów
-       `(batch, num_classes)`, dzięki czemu każdy model jest gotowym
-       zamiennikiem w istniejącej pętli treningowej `engine.py` - bez
-       potrzeby jakichkolwiek modyfikacji tej pętli.
-
-Wybór modelu do treningu odbywa się przez fabrykę `build_model()` lub
-rejestr `MODEL_REGISTRY`.
+Model wybiera się przez `build_model()` i klucz z `MODEL_REGISTRY`.
 """
 
 from __future__ import annotations
@@ -70,8 +49,8 @@ class DSCNNEmotionClassifier(nn.Module):
     zakładał wejściowy obraz o zafiksowanym rozmiarze 256x256 oraz
     warstwę FC z zahardkodowanym rozmiarem wejścia (256 * 8 * 8).
 
-    Adaptacja do pipeline'u: aby architektura współpracowała z cechami
-    MFCC/Mel-spektrogramu o dowolnym, zmiennym rozmiarze przestrzennym
+    Adaptacja do pipeline'u: aby architektura współpracowała z
+    Mel-spektrogramem o dowolnym rozmiarze przestrzennym
     (`n_features` x `n_frames`), warstwę Flatten + zahardkodowany FC
     zastąpiono globalnym adaptacyjnym average poolingiem
     (`nn.AdaptiveAvgPool2d(1)`) przed klasyfikatorem - dzięki temu model
@@ -192,8 +171,7 @@ class HeadFusionACNN(nn.Module):
 
     Zakończenie globalnym average poolingiem (`AdaptiveAvgPool2d`) - tak
     jak w oryginale - sprawia, że architektura jest niezależna od
-    rozmiaru przestrzennego wejścia i współpracuje bez zmian z cechami
-    MFCC/Mel-spektrogramu o dowolnym `n_features` x `n_frames`.
+    rozmiaru przestrzennego wejścia (`n_features` x `n_frames`).
     """
 
     def __init__(
@@ -309,8 +287,7 @@ class KumbharLSTMClassifier(nn.Module):
         """
         Args:
             num_classes: Liczba klas emocji w bieżącym datasecie.
-            input_freq_dim: Liczba cech na krok czasowy (np. `n_mfcc`
-                lub `n_mels` z `AudioProcessingConfig`) - wymiar
+            input_freq_dim: Liczba pasm Mel na krok czasowy - wymiar
                 częstotliwościowy pojedynczego kanału.
             input_channels: Liczba kanałów wejściowych (1 lub 3 dla
                 statyka+delta+delta-delta). Przy wielu kanałach są one
@@ -478,17 +455,12 @@ class HierarchicalMultiTaskCRNN(nn.Module):
     (fuzja cech) reprezentację CNN z wektorem uwagi zadania zgrubnego
     przed klasyfikacją precyzyjną.
 
-    Adaptacja do pipeline'u: ponieważ każdy z czterech datasetów SER
-    (TESS, RAVDESS, SAVEE, CREMA-D) jest przetwarzany niezależnie i
-    żaden z nich nie definiuje w tym projekcie hierarchii coarse/fine,
-    model domyślnie działa w trybie single-task - `forward()` zwraca
-    tylko logity `fine` o rozmiarze `num_classes`, co czyni go
-    bezpośrednio zgodnym z pętlą treningową `engine.py`. Zadanie
-    zgrubne (`num_coarse_types`, domyślnie równe `num_classes`) jest
-    wciąż trenowane wewnętrznie jako pomocnicze (regularyzujące) -
-    zaawansowani użytkownicy mogą uzyskać obie predykcje przez
-    `forward_multitask()` i wytrenować model z łączoną funkcją straty
-    `L = alpha * L_coarse + (1 - alpha) * L_fine`, tak jak w oryginale.
+    Adaptacja do pipeline'u: zadaniem zgrubnym jest grupa emocji
+    (negatywna / neutralna / pozytywna, `data_parsing.COARSE_EMOTION_MAP`),
+    a precyzyjnym - emocja. `forward()` zwraca tylko logity emocji, a
+    `forward_multitask()` logity obu zadań. Model jest uczony łączną
+    stratą `L = alpha * L_coarse + (1 - alpha) * L_fine`
+    (patrz `engine._run_one_epoch`).
     """
 
     def __init__(
@@ -505,13 +477,13 @@ class HierarchicalMultiTaskCRNN(nn.Module):
             num_classes: Liczba klas precyzyjnych (`fine`) - liczba
                 unikalnych klas emocji w bieżącym datasecie.
             input_freq_dim: Wymiar częstotliwościowy cech wejściowych
-                (`n_mfcc` lub `n_mels`).
-            input_channels: Liczba kanałów wejściowych (domyślnie 1 -
-                pipeline generuje jednokanałowe MFCC/Mel-spektrogramy;
-                oryginał zakładał 3 kanały: statyka + delty + delta-delty).
-            num_coarse_types: Liczba klas zgrubnych (`coarse`). Jeśli
-                None, przyjmowana jest taka sama liczba jak
-                `num_classes` (brak zdefiniowanej hierarchii).
+                (liczba pasm Mel).
+            input_channels: Liczba kanałów wejściowych (1 lub 3 dla
+                statyka + delta + delta-delta, jak w oryginale).
+            num_coarse_types: Liczba wyjść głowicy zgrubnej (`coarse`).
+                Jeśli None, przyjmowana jest `num_classes`. Etykiety
+                zgrubne mają najwyżej 3 klasy, więc pozostałe wyjścia
+                nie są używane; tak uczono modele w eksperymentach.
             rnn_hidden_size: Rozmiar stanu ukrytego LSTM (na kierunek).
             reduced_dim: Rozmiar sekwencji cech po redukcji CNN->RNN.
         """
@@ -713,19 +685,15 @@ class GenderAwareSERModel(nn.Module):
         input_freq_dim: int,
         input_channels: int = 1,
         lstm_hidden_size: int = 128,
-        cnn_out_freq_reduced: int = 32,
     ) -> None:
         """
         Args:
             num_classes: Liczba unikalnych klas emocji w bieżącym datasecie.
             input_freq_dim: Wymiar częstotliwościowy cech wejściowych
-                (`n_mfcc` lub `n_mels`).
-            input_channels: Liczba kanałów wejściowych (domyślnie 1 -
-                pipeline generuje jednokanałowe MFCC/Mel-spektrogramy).
+                (liczba pasm Mel).
+            input_channels: Liczba kanałów wejściowych (1 lub 3 dla
+                statyka + delta + delta-delta).
             lstm_hidden_size: Rozmiar stanu ukrytego LSTM.
-            cnn_out_freq_reduced: Oczekiwany wymiar częstotliwościowy po
-                dwóch warstwach MaxPool2d (kernel_size=2). Domyślna
-                wartość 32 odpowiada oryginalnemu 128 pasm Mel / 4.
         """
         super().__init__()
         if self.pooling not in ("last", "attention"):
@@ -892,11 +860,9 @@ def build_model(
     `main.run_pipeline_for_dataset` bez zmian w reszcie pipeline'u.
 
     Args:
-        model_name: Klucz z `MODEL_REGISTRY`, np. "dscnn",
-            "headfusion_acnn", "lstm", "hierarchical_crnn".
+        model_name: Klucz z `MODEL_REGISTRY`, np. "dscnn".
         num_classes: Liczba unikalnych klas emocji w bieżącym datasecie.
         input_freq_dim: Wymiar częstotliwościowy cech wejściowych
-            (`n_mfcc` lub `n_mels`), zależny od konfiguracji audio
             (`AudioProcessingConfig.feature_dim`). Niektóre modele
             (`dscnn`, `headfusion_acnn`) ignorują ten parametr, ponieważ
             wykorzystują globalny adaptacyjny pooling niezależny od

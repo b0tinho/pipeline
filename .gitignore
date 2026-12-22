@@ -14,3 +14,10 @@ Thumbs.db
 dist/
 *.egg-info/
 build/
+
+# lokalne: wyniki, logi, notatki i materiały do pracy
+wyniki*/
+*.log
+*.zip
+CONTEXT.md
+artykuły/

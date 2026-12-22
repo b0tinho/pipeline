@@ -58,7 +58,7 @@ source venv/bin/activate
 echo ""
 echo "Instalacja PyTorch..."
 pip install --upgrade pip --quiet
-pip install $TORCH_INDEX torch==2.14.1 torchvision torchaudio --quiet || echo "[UWAGA] Instalacja PyTorch nie powiodla sie."
+pip install $TORCH_INDEX torch==2.14.1 --quiet || echo "[UWAGA] Instalacja PyTorch nie powiodla sie."
 
 # Instalacja reszty zaleznosci
 echo ""

@@ -2,13 +2,11 @@
 ser_pipeline
 ============
 
-Modularny pipeline do przetwarzania, treningu i ewaluacji modeli
+Modularny pipeline do przetwarzania danych, uczenia i oceny modeli
 rozpoznawania emocji z mowy (Speech Emotion Recognition, SER) na
-czterech niezależnie przetwarzanych zbiorach danych: TESS, RAVDESS,
-SAVEE oraz CREMA-D.
+korpusach TESS, RAVDESS, SAVEE i CREMA-D.
 
-Kluczowe założenie: zbiory danych NIGDY nie są łączone. Każdy moduł w
-tym pakiecie operuje na jednym, wskazanym datasecie na raz, a wyniki
-(modele, logi, metryki, macierze pomyłek) są zapisywane do osobnych
-podfolderów `results/<NAZWA_DATASETU>/`.
+Dwa tryby pracy (patrz `main.py`):
+    - pojedyncze korpusy: każdy model uczony osobno na każdym korpusie,
+    - zbiór połączony: jeden zbiór 6 klas ze wszystkich czterech korpusów.
 """

@@ -13,9 +13,6 @@ Dzięki temu:
 
 Augmentacja audio (losowa) NIE jest tu stosowana - pozostaje w locie,
 wyłącznie dla splitu treningowego (patrz `augmentation.py`).
-
-Uwaga: HPSS NIE jest częścią tego pipeline'u (został odrzucony ze względu
-na koszt i możliwą utratę informacji prosodycznej).
 """
 
 from __future__ import annotations
@@ -56,15 +53,12 @@ class PreprocessingConfig:
 
 def preprocess_signal(
     signal: np.ndarray,
-    sr: int,
     config: PreprocessingConfig,
 ) -> tuple[np.ndarray, bool]:
     """Stosuje VAD + preemfazę do pojedynczego sygnału.
 
     Args:
         signal: Sygnał audio 1D.
-        sr: Częstotliwość próbkowania (nieużywana bezpośrednio, zachowana
-            dla przyszłej rozszerzalności - np. filtrów zależnych od sr).
         config: Konfiguracja preprocessingu.
 
     Returns:
@@ -72,8 +66,6 @@ def preprocess_signal(
         jest True, gdy po VAD sygnał okazał się zbyt krótki (cisza) i
         zwrócono oryginał zamiast przefiltrowanej wersji.
     """
-    del sr  # zarezerwowane na przyszłość
-
     trimmed, _ = librosa.effects.trim(signal, top_db=config.top_db)
 
     # Fallback: jeśli po VAD zostaje praktycznie cisza, zwróć oryginał.
@@ -88,7 +80,7 @@ def preprocess_file(
     src_path: Path,
     dst_path: Path,
     config: PreprocessingConfig,
-) -> tuple[str, str, bool]:
+) -> bool:
     """Przetwarza pojedynczy plik .wav i zapisuje do katalogu docelowego.
 
     Args:
@@ -97,18 +89,16 @@ def preprocess_file(
         config: Konfiguracja preprocessingu.
 
     Returns:
-        Krotka (status, komunikat, czy_uzyto_fallback), gdzie status to
-        "ok" lub "fallback".
+        True, jeśli po VAD została sama cisza i zapisano oryginał
+        (fallback); False, jeśli zapisano nagranie po filtrach.
     """
-    signal, sr = librosa.load(src_path, sr=config.sample_rate, mono=True)
-    filtered, used_fallback = preprocess_signal(signal, sr, config)
+    signal, _ = librosa.load(src_path, sr=config.sample_rate, mono=True)
+    filtered, used_fallback = preprocess_signal(signal, config)
 
     dst_path.parent.mkdir(parents=True, exist_ok=True)
     sf.write(dst_path, filtered, config.sample_rate)
 
-    status = "fallback" if used_fallback else "ok"
-    message = "cisza - zapisano oryginał" if used_fallback else "przetworzono"
-    return status, message, used_fallback
+    return used_fallback
 
 
 def preprocess_dataset(
@@ -164,8 +154,7 @@ def preprocess_dataset(
         dst_path = dst_root / rel_path
 
         try:
-            _status, _msg, used_fallback = preprocess_file(src_path, dst_path, config)
-            if used_fallback:
+            if preprocess_file(src_path, dst_path, config):
                 stats["fallback"] += 1
             else:
                 stats["processed"] += 1

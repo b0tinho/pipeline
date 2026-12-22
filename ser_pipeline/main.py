@@ -1,22 +1,18 @@
 """
-Główny orchestrator pipeline'u SER.
+Sterowanie eksperymentami: parsowanie danych -> podział -> augmentacja
+-> budowa modelu -> uczenie -> ocena -> zapis wyników.
 
-Uruchamia PEŁNY, NIEZALEŻNY proces (parsowanie danych -> stratyfikowany
-podział -> augmentacja -> budowa modelu -> trening -> ewaluacja ->
-raportowanie) dla KAŻDEJ kombinacji (dataset, architektura modelu):
-cztery zbiory danych (TESS, RAVDESS, SAVEE, CREMA-D) x cztery
-architektury z `model.MODEL_REGISTRY` (`dscnn`, `headfusion_acnn`,
-`lstm`, `hierarchical_crnn`) - w sumie 16 niezależnych eksperymentów.
+Dwa tryby (funkcja `main`, uruchamiana przez `run.py`):
+    - pojedyncze korpusy (`run_pipeline_for_dataset`): osobny eksperyment
+      dla każdej pary (korpus, model), wyniki w
+      `results/per_dataset<WARIANT>/<KORPUS>/<MODEL>/`,
+    - zbiór połączony (`run_combined_pipeline`): każdy model uczony na
+      danych ze wszystkich czterech korpusów (6 wspólnych klas), wyniki w
+      `results/combined<WARIANT>/<MODEL>/`.
 
-Datasety NIGDY nie są ze sobą łączone - każdy eksperyment operuje na
-własnym DataFrame, własnym `LabelEncoder`, własnym modelu (z dopasowaną
-do liczby klas warstwą wyjściową) i zapisuje wyniki do osobnego
-podfolderu `results/per_dataset<WARIANT>/<NAZWA_DATASETU>/<NAZWA_MODELU>/`,
-dzięki czemu wyniki różnych architektur na tym samym datasecie nigdy się
-nie nadpisują i można je bezpośrednio porównać. Tryb combined zapisuje do
-`results/combined<WARIANT>/<NAZWA_MODELU>/`. `<WARIANT>` to pusty napis
-(dane surowe), `_filtry` (`--preprocessed`), `_deltas` (`--deltas`) lub
-`_filtry_deltas` (obie flagi) - patrz `results_group_dir`.
+`<WARIANT>` to pusty napis (dane surowe), `_filtry` (`--preprocessed`),
+`_deltas` (`--deltas`) lub `_filtry_deltas` (obie flagi) - patrz
+`results_group_dir`. Dostępne modele: `model.MODEL_REGISTRY`.
 """
 
 from __future__ import annotations
@@ -54,8 +50,6 @@ def _build_root_paths(base_root: str) -> dict[str, str]:
     """Buduje mapę `{dataset: sciezka}` dla wybranego korzenia danych."""
     return {name: f"{base_root}/{name}" for name in DATASET_NAMES}
 
-
-DATASET_ROOT_PATHS = _build_root_paths(RAW_DATA_ROOT)
 
 RESULTS_DIR = Path("results")
 
@@ -138,7 +132,7 @@ def _seeded_train_loader(loader: DataLoader, seed: int) -> DataLoader:
 
 
 def _experiment_output_dir(base_dir: Path, seed: int) -> Path:
-    """Katalog wyników: domyślny seed -> `base_dir` (jak dotychczas),
+    """Katalog wyników: domyślny seed -> `base_dir`,
     inny seed -> `base_dir/seed_<N>/`, aby przebiegi się nie nadpisywały."""
     if seed == DEFAULT_TRAINING_SEED:
         return base_dir
@@ -154,7 +148,7 @@ def results_group_dir(
     """Katalog grupy wyników zależny od trybu i wariantu danych.
 
     Każdy wariant ma własny katalog, więc przebiegi surowe, z filtrami
-    i z deltami nie nadpisują się nawzajem (układ jak w `wyniki/`):
+    i z deltami nie nadpisują się nawzajem:
 
         results/combined/               results/per_dataset/
         results/combined_filtry/        results/per_dataset_filtry/
@@ -215,7 +209,6 @@ def run_pipeline_for_dataset(
     augmentation_config: AugmentationConfig,
     training_config: TrainingConfig,
     batch_size: int = 32,
-    model_kwargs: dict | None = None,
     seed: int = DEFAULT_TRAINING_SEED,
     deterministic: bool = False,
     results_root: Path | None = None,
@@ -223,7 +216,7 @@ def run_pipeline_for_dataset(
     """Uruchamia kompletny, niezależny eksperyment SER dla JEDNEGO
     datasetu i JEDNEJ architektury modelu.
 
-    Kroki (zgodnie z wymaganiami projektu):
+    Kroki:
         1. Ładowanie i parsowanie danych specyficzne dla `dataset_name`.
         2. Stratyfikowany podział na train/val/test.
         3. Augmentacja audio zastosowana wyłącznie do splitu treningowego.
@@ -237,15 +230,12 @@ def run_pipeline_for_dataset(
         dataset_name: Nazwa datasetu ("TESS", "RAVDESS", "SAVEE" lub
             "CREMA-D").
         root_dir: Katalog z surowymi plikami .wav danego datasetu.
-        model_name: Klucz architektury z `model.MODEL_REGISTRY`
-            ("dscnn", "headfusion_acnn", "lstm", "hierarchical_crnn").
+        model_name: Klucz architektury z `model.MODEL_REGISTRY`.
         audio_config: Konfiguracja przetwarzania audio.
         augmentation_config: Konfiguracja augmentacji (stosowana tylko
             do zbioru treningowego).
         training_config: Hiperparametry treningu.
         batch_size: Rozmiar batcha DataLoaderów.
-        model_kwargs: Dodatkowe argumenty konstruktora przekazywane do
-            wybranej architektury (np. `{"dropout": 0.4}`).
         seed: Ziarno treningu (wagi, kolejność batchy, augmentacja).
             Podział danych zawsze używa `SPLIT_SEED`.
         deterministic: Czy wymusić deterministyczne algorytmy CUDA.
@@ -296,7 +286,6 @@ def run_pipeline_for_dataset(
         num_classes=data_loaders.num_classes,
         input_freq_dim=audio_config.feature_dim,
         input_channels=audio_config.num_channels,
-        **(model_kwargs or {}),
     )
 
     # 5. Trening z checkpointingiem i early stopping.
@@ -333,7 +322,6 @@ def run_pipeline_for_dataset(
     print(f"[{dataset_name}/{model_name}] Zakończono. Wyniki zapisane w: {output_dir}")
 
 
-
 def run_combined_pipeline(
     model_names: list[str],
     dataset_root_paths: dict[str, str],
@@ -349,8 +337,8 @@ def run_combined_pipeline(
     z czterech datasetow (TESS+RAVDESS+SAVEE+CREMA-D).
 
     Kazdy zbior jest dzielony na train/val/test OSOBNO przed
-    polaczeniem (ochrona przed speaker leakage). Wszystkie datasety
-    sa filtrowane do 6 wspolnych klas emocji (bez Surprise).
+    polaczeniem (patrz `dataset.build_combined_dataloaders`). Wszystkie
+    datasety sa filtrowane do 6 wspolnych klas emocji (bez Surprise).
     Wyniki zapisywane sa w <results_root>/<MODEL>/ (domyslnie
     results/combined/<MODEL>/).
 
@@ -425,7 +413,6 @@ def run_combined_pipeline(
         print(f"[COMBINED/{model_name}] Zakończono. Wyniki: {output_dir}")
 
 
-
 def main(
     model_names: list[str] | None = None,
     dataset_names: list[str] | None = None,
@@ -459,7 +446,7 @@ def main(
             (VAD + preemfaza) zamiast surowych `data/`. Wymaga wczesniejszego
             uruchomienia `preprocess_data.py`.
         use_deltas: Czy dodać cechy delta i delta-delta (3 kanały wejściowe)
-            obok statycznego Mel-spektrogramu/MFCC.
+            obok statycznego Mel-spektrogramu.
         num_epochs: Maksymalna liczba epok treningu (early stopping moze
             zakonczyc trening wczesniej).
         batch_size: Rozmiar batcha DataLoaderow.
@@ -499,7 +486,7 @@ def main(
 
     audio_config = AudioProcessingConfig(
         sample_rate=16_000, duration_seconds=3.0,
-        n_mels=128, feature_type="melspectrogram",
+        n_mels=128,
         use_deltas=use_deltas,
     )
     augmentation_config = AugmentationConfig(apply_probability=0.5)
@@ -567,7 +554,3 @@ def main(
                     f"[BLAD] {dataset_name}/{model_name}: {exc}"
                 )
                 continue
-
-
-if __name__ == "__main__":
-    main()

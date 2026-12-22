@@ -85,9 +85,9 @@ echo Instalacja PyTorch...
 pip install --upgrade pip --quiet
 
 if %USE_CUDA% equ 1 (
-    pip install torch==2.14.1 torchvision torchaudio --index-url https://download.pytorch.org/whl/cu126 --quiet
+    pip install torch==2.14.1 --index-url https://download.pytorch.org/whl/cu126 --quiet
 ) else (
-    pip install torch==2.14.1 torchvision torchaudio --quiet
+    pip install torch==2.14.1 --quiet
 )
 if %errorlevel% neq 0 (
     echo [UWAGA] Instalacja PyTorch nie powiodla sie.

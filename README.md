@@ -46,14 +46,13 @@ pipeline/
 │   ├── model.py                 # architektury sieci i rejestr modeli (MODEL_REGISTRY)
 │   ├── engine.py                # pętla uczenia, wczesne zatrzymanie, ocena, raporty
 │   ├── main.py                  # sterowanie eksperymentami, ziarna, katalogi wyników
-│   └── spectrogram_analysis.py  # wykresy porównawcze spektrogramów (narzędzie pomocnicze)
+│   └── spectrogram_analysis.py  # rysunek: przebieg czasowy, Mel-spektrogram, MFCC (pomocnicze)
 ├── run.py                       # uruchamianie eksperymentów z wiersza poleceń
 ├── preprocess_data.py           # uruchamianie VAD i preemfazy
 ├── aggregate_results.py         # średnia ± odchylenie standardowe z wielu ziaren
 ├── trening_*.bat                # skrypty wsadowe serii eksperymentów (Windows)
-├── install.bat / install.sh     # instalacja środowiska (setup.* to te same skrypty)
-├── requirements.txt
-└── pyproject.toml
+├── install.bat / install.sh     # instalacja środowiska
+└── requirements.txt
 ```
 
 ## Instalacja
@@ -101,7 +100,7 @@ Katalogi `data/*/` i `data_preprocessed/` są w `.gitignore`.
 ### Układ katalogów i nazwy plików
 
 Rozpakuj zbiory do `data/TESS`, `data/RAVDESS`, `data/SAVEE` i
-`data/CREMA-D` (ścieżki w `ser_pipeline/main.py`, `DATASET_ROOT_PATHS`).
+`data/CREMA-D` (ścieżki w `ser_pipeline/main.py`, `RAW_DATA_ROOT`).
 Układ podkatalogów nie ma znaczenia - pliki `.wav` są wyszukiwane
 rekurencyjnie. Emocja i płeć mówcy są odczytywane z nazwy pliku:
 
@@ -172,12 +171,14 @@ korpus bez katalogu w `data/` jest pomijany z ostrzeżeniem.
 Serie eksperymentów uruchamiano skryptami wsadowymi (Windows). Każdy
 uczy modele z ziarnami 1-3 w trybie deterministycznym (limit 150 epok,
 cierpliwość 15), zapisuje log do pliku `.log` i na końcu wywołuje
-`aggregate_results.py`.
+`aggregate_results.py`. Część serii liczono w kilku podejściach (przerwane
+uruchomienie, osobno dokańczane modele); skrypty poniżej zawierają pełne
+zestawy przebiegów. W trybie deterministycznym nie zmienia to wyników, bo
+ziarno jest ustawiane od nowa przed każdym modelem.
 
 | Skrypt | Eksperymenty | Rozdział pracy |
 |--------|--------------|----------------|
 | `trening_patience15.bat` | modele z literatury i model `gender_aware` na zbiorze połączonym, trzy warianty danych | 5.2 |
-| `trening_patience15_dokoncz.bat` | dokończenie przerwanej serii z `trening_patience15.bat` | 5.2 |
 | `trening_gender_warianty.bat` | warianty modelu z płcią (ablacja) i model kontrolny na zbiorze połączonym | 5.3 |
 | `trening_gender_film.bat` | model ulepszony i kontrolny na wariantach z VAD i z deltami | 5.2, 5.3 |
 | `trening_per_dataset.bat` | 7 modeli na korpusach RAVDESS i CREMA-D | 5.4 |
@@ -284,9 +285,9 @@ Parametry ustawia się w klasach konfiguracyjnych (`ser_pipeline/`):
 
 ## Narzędzie pomocnicze
 
-`ser_pipeline/spectrogram_analysis.py` rysuje porównanie Mel-spektrogramu
-nagrania przed i po VAD oraz preemfazie:
+`ser_pipeline/spectrogram_analysis.py` rysuje przebieg czasowy,
+log-Mel-spektrogram i MFCC jednego nagrania:
 
 ```bash
-python -m ser_pipeline.spectrogram_analysis sciezka.wav "Tytuł" --save wynik.png
+python -m ser_pipeline.spectrogram_analysis sciezka.wav --save wynik.png
 ```

@@ -1,61 +1,42 @@
 """
 Przetwarzanie sygnału audio: wczytywanie plików, ujednolicanie długości
-nagrań (padding / truncation) oraz ekstrakcja cech akustycznych
-(MFCC lub Mel-spektrogram).
+nagrań (padding / truncation) oraz wyznaczanie Mel-spektrogramu
+(opcjonalnie z cechami delta i delta-delta).
 """
 
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Literal
 
 import librosa
 import numpy as np
-
-FeatureType = Literal["mfcc", "melspectrogram"]
 
 
 @dataclass
 class AudioProcessingConfig:
     """Konfiguracja przetwarzania sygnału audio.
 
-    Ta sama konfiguracja jest współdzielona przez wszystkie datasety w
-    obrębie jednego uruchomienia pipeline'u (dla porównywalności
-    eksperymentów), ale każdy dataset jest przetwarzany z jej użyciem
-    całkowicie niezależnie.
+    Ta sama konfiguracja jest używana dla wszystkich korpusów w obrębie
+    jednego uruchomienia, dzięki czemu eksperymenty są porównywalne.
 
     Attributes:
         sample_rate: Docelowa częstotliwość próbkowania (Hz).
         duration_seconds: Ustalona długość nagrania w sekundach, do
             której przycinane/dopełniane są wszystkie próbki.
-        n_mfcc: Liczba współczynników MFCC (używana, gdy
-            feature_type="mfcc").
-        n_mels: Liczba pasm Mel (używana, gdy
-            feature_type="melspectrogram").
+        n_mels: Liczba pasm Mel.
         n_fft: Rozmiar okna FFT.
         hop_length: Przesunięcie okna analizy (w próbkach).
-        feature_type: Rodzaj ekstrahowanych cech: "melspectrogram" lub
-            "mfcc". Domyślną konfiguracją pipeline'u jest
-            Mel-spektrogram - lepiej niż MFCC zachowuje on informację
-            o widmie (MFCC odrzuca część informacji poprzez kompresję
-            DCT), co zazwyczaj przekłada się na wyższą skuteczność w
-            zadaniach SER przy architekturach opartych o CNN/CRNN.
         use_deltas: Czy dodać cechy delta (pierwsza pochodna czasowa) i
             delta-delta (druga pochodna) jako dodatkowe kanały wejściowe.
-            Gdy True, ekstrahowane cechy mają 3 kanały:
-            (statyka, delta, delta-delta) - patrz `num_channels`. Cechy
-            dynamiczne wychwytują zmianę widma w czasie (tempo mowy,
-            przejścia między fonemami), co zwykle poprawia skuteczność
-            SER przy architekturach CNN/CRNN.
+            Gdy True, cechy mają 3 kanały: (statyka, delta, delta-delta)
+            - patrz `num_channels`.
     """
 
     sample_rate: int = 16_000
     duration_seconds: float = 3.0
-    n_mfcc: int = 40
     n_mels: int = 128
     n_fft: int = 1024
     hop_length: int = 256
-    feature_type: FeatureType = "melspectrogram"
     use_deltas: bool = False
 
     @property
@@ -65,8 +46,8 @@ class AudioProcessingConfig:
 
     @property
     def feature_dim(self) -> int:
-        """Wymiar częstotliwościowy wektora cech (zależny od wybranego typu)."""
-        return self.n_mfcc if self.feature_type == "mfcc" else self.n_mels
+        """Wymiar częstotliwościowy cech (liczba pasm Mel)."""
+        return self.n_mels
 
     @property
     def num_channels(self) -> int:
@@ -111,42 +92,27 @@ def pad_or_truncate(signal: np.ndarray, target_length: int) -> np.ndarray:
 
 
 def extract_features(signal: np.ndarray, config: AudioProcessingConfig) -> np.ndarray:
-    """Ekstrahuje cechy akustyczne z sygnału - MFCC lub Mel-spektrogram.
+    """Wyznacza Mel-spektrogram w skali decybelowej (opcjonalnie z deltami).
 
     Args:
         signal: Sygnał audio 1D o ustalonej długości (patrz
             `pad_or_truncate`).
         config: Konfiguracja przetwarzania audio, decydująca m.in.
-            o typie ekstrahowanych cech (`config.feature_type`) oraz
             o dodaniu cech delta (`config.use_deltas`).
 
     Returns:
         Tensor cech 3D o kształcie (num_channels, n_features, n_frames),
         gdzie num_channels = 1 (statyka) lub 3 (statyka + delta + delta-delta),
         zależnie od `config.use_deltas`.
-
-    Raises:
-        ValueError: Gdy `config.feature_type` nie jest rozpoznane.
     """
-    if config.feature_type == "mfcc":
-        base_features = librosa.feature.mfcc(
-            y=signal,
-            sr=config.sample_rate,
-            n_mfcc=config.n_mfcc,
-            n_fft=config.n_fft,
-            hop_length=config.hop_length,
-        )
-    elif config.feature_type == "melspectrogram":
-        mel_spec = librosa.feature.melspectrogram(
-            y=signal,
-            sr=config.sample_rate,
-            n_mels=config.n_mels,
-            n_fft=config.n_fft,
-            hop_length=config.hop_length,
-        )
-        base_features = librosa.power_to_db(mel_spec, ref=np.max)
-    else:
-        raise ValueError(f"Nieznany typ cech: {config.feature_type}")
+    mel_spec = librosa.feature.melspectrogram(
+        y=signal,
+        sr=config.sample_rate,
+        n_mels=config.n_mels,
+        n_fft=config.n_fft,
+        hop_length=config.hop_length,
+    )
+    base_features = librosa.power_to_db(mel_spec, ref=np.max)
 
     if config.use_deltas:
         delta = librosa.feature.delta(base_features)
@@ -156,22 +122,3 @@ def extract_features(signal: np.ndarray, config: AudioProcessingConfig) -> np.nd
         features = base_features[np.newaxis, :, :]
 
     return features.astype(np.float32)
-
-
-def preprocess_and_extract(file_path: str, config: AudioProcessingConfig) -> np.ndarray:
-    """Wykonuje pełny potok przetwarzania pojedynczego pliku audio.
-
-    Kolejność kroków: wczytanie -> ujednolicenie długości -> ekstrakcja
-    cech.
-
-    Args:
-        file_path: Ścieżka do pliku audio.
-        config: Konfiguracja przetwarzania audio.
-
-    Returns:
-        Tensor cech 3D (num_channels, n_features, n_frames) gotowy do
-        podania na wejście sieci neuronowej.
-    """
-    signal = load_audio(file_path, config.sample_rate)
-    signal = pad_or_truncate(signal, config.target_length_samples)
-    return extract_features(signal, config)

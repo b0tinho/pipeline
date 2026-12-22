@@ -1,7 +1,7 @@
 """
 Pętla treningowa, ewaluacja, early stopping oraz zapisywanie wyników
 (logi treningu, checkpoint najlepszego modelu, raport klasyfikacji i
-macierz pomyłek) do dedykowanego folderu wyników pojedynczego datasetu.
+macierz pomyłek) do katalogu wyników danego przebiegu.
 """
 
 from __future__ import annotations
@@ -311,7 +311,7 @@ def evaluate_and_report(
         class_names: Lista nazw klas w kolejności zgodnej z
             `LabelEncoder.classes_` danego datasetu.
         device: Urządzenie obliczeniowe.
-        output_dir: Folder wynikowy datasetu, np. `results/TESS`.
+        output_dir: Katalog wyników przebiegu.
         dataset_name: Nazwa datasetu (do tytułów wykresów i logów).
         gender_class_names: Nazwy klas płci zgodne z
             `gender_label_encoder.classes_` (używane tylko dla modeli
