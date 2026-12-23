@@ -144,26 +144,21 @@ class SpeechEmotionDataset(Dataset):
         signal = pad_or_truncate(signal, self.audio_config.target_length_samples)
         features = extract_features(signal, self.audio_config)  # (C, F, T)
 
-        # Standaryzacja cech PER-KANAŁ (statyka/delta/delta-delta mają
-        # różne rozkłady amplitud, więc normalizacja globalna zniekształciłaby
-        # je względem siebie). Dla pojedynczego kanału jest to równoważne
-        # dotychczasowej standaryzacji globalnej.
+        # Standaryzacja osobno dla każdego kanału: statyka, delta i
+        # delta-delta mają różne rozkłady wartości.
         mean = features.mean(axis=(1, 2), keepdims=True)
         std = features.std(axis=(1, 2), keepdims=True) + 1e-8
         features = (features - mean) / std
 
         feature_tensor = torch.from_numpy(features)  # (C, F, T)
 
-        # Etykieta precyzyjna (fine) - oryginalna emocja.
         label_index = int(self.label_encoder.transform([row["emotion"]])[0])
         label_tensor = torch.tensor(label_index, dtype=torch.long)
 
-        # Etykieta zgrubna (coarse) - walencja.
         coarse_emotion = map_to_coarse_emotion(row["emotion"])
         coarse_index = int(self.coarse_label_encoder.transform([coarse_emotion])[0])
         coarse_label_tensor = torch.tensor(coarse_index, dtype=torch.long)
 
-        # Etykieta płci (gender) - Female/Male.
         gender_index = int(self.gender_label_encoder.transform([row["gender"]])[0])
         gender_label_tensor = torch.tensor(gender_index, dtype=torch.long)
 
@@ -298,7 +293,7 @@ def build_dataloaders(
 
 
 # ---------------------------------------------------------------------------
-# Tryb COMBINED: laczenie wszystkich datasetow
+# Tryb COMBINED: łączenie wszystkich datasetów
 # ---------------------------------------------------------------------------
 COMMON_EMOTION_CLASSES = [
     "Angry", "Disgust", "Fear", "Happy", "Neutral", "Sad",
@@ -315,18 +310,18 @@ def build_combined_dataloaders(
     random_state: int = 42,
     num_workers: int = 12,
 ) -> DataLoaders:
-    """Buduje DataLoadery na POLACZONYCH danych z wszystkich datasetow.
+    """Buduje DataLoadery na POŁĄCZONYCH danych ze wszystkich datasetów.
 
-    Kazdy zbior jest NAJPIERW dzielony na train/val/test OSOBNO
-    (stratyfikacja wewnatrz datasetu), a dopiero potem odpowiednie
-    splity sa laczone. Dzieki temu kazdy korpus ma taki sam udzial
-    w czesci uczacej, walidacyjnej i testowej. Podzial jest losowy po
-    nagraniach, a nie po mowcach, wiec nagrania tego samego mowcy moga
-    trafic i do train, i do test (ocena zalezna od mowcy).
+    Każdy zbiór jest NAJPIERW dzielony na train/val/test OSOBNO
+    (stratyfikacja wewnątrz datasetu), a dopiero potem odpowiednie
+    splity są łączone. Dzięki temu każdy korpus ma taki sam udział
+    w części uczącej, walidacyjnej i testowej. Podział jest losowy po
+    nagraniach, a nie po mówcach, więc nagrania tego samego mówcy mogą
+    trafić i do train, i do test (ocena zależna od mówcy).
 
-    Wszystkie datasety sa filtrowane do wspolnych 6 klas emocji
+    Wszystkie datasety są filtrowane do wspólnych 6 klas emocji
     (COMMON_EMOTION_CLASSES) - klasa Surprise jest usuwana z TESS,
-    RAVDESS i SAVEE, poniewaz nie wystepuje w CREMA-D.
+    RAVDESS i SAVEE, ponieważ nie występuje w CREMA-D.
     """
     all_train_dfs = []
     all_val_dfs = []

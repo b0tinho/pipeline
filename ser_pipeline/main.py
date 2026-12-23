@@ -47,7 +47,7 @@ PREPROCESSED_DATA_ROOT = "data_preprocessed"
 
 
 def _build_root_paths(base_root: str) -> dict[str, str]:
-    """Buduje mapę `{dataset: sciezka}` dla wybranego korzenia danych."""
+    """Buduje mapę `{dataset: ścieżka}` dla wybranego korzenia danych."""
     return {name: f"{base_root}/{name}" for name in DATASET_NAMES}
 
 
@@ -255,15 +255,13 @@ def run_pipeline_for_dataset(
     output_dir = _experiment_output_dir(results_root / dataset_name / model_name, seed)
     output_dir.mkdir(parents=True, exist_ok=True)
 
-    # 1. Ładowanie i parsowanie danych - niezależnie dla tego datasetu.
     dataframe = load_dataset_dataframe(dataset_name, root_dir)
     print(
         f"[{dataset_name}/{model_name}] Wczytano {len(dataframe)} próbek, "
         f"klasy: {sorted(dataframe['emotion'].unique())}"
     )
 
-    # 2 i 3. Stratyfikowany podział + augmentacja (aplikowana wewnątrz
-    # `SpeechEmotionDataset` wyłącznie do splitu treningowego).
+    # Augmentacja jest stosowana tylko do splitu treningowego.
     augmenter = AudioAugmenter(augmentation_config, audio_config.sample_rate)
     data_loaders = build_dataloaders(
         dataframe,
@@ -278,9 +276,6 @@ def run_pipeline_for_dataset(
         f"{data_loaders.num_classes} -> {class_names}"
     )
 
-    # 4. Budowa modelu z warstwą wyjściową dopasowaną do liczby klas
-    # w bieżącym datasecie oraz liczbą kanałów wejściowych zależną od
-    # konfiguracji audio (1 lub 3 dla delta/delta-delta).
     model = build_model(
         model_name,
         num_classes=data_loaders.num_classes,
@@ -288,7 +283,6 @@ def run_pipeline_for_dataset(
         input_channels=audio_config.num_channels,
     )
 
-    # 5. Trening z checkpointingiem i early stopping.
     checkpoint_path = output_dir / "best_model.pt"
     log_path = output_dir / "training_log.csv"
     model = train_model(
@@ -300,7 +294,6 @@ def run_pipeline_for_dataset(
         log_path=log_path,
     )
 
-    # 6. Ewaluacja na zbiorze testowym + zapis raportu i macierzy pomyłek.
     evaluate_and_report(
         model,
         data_loaders.test,
@@ -311,7 +304,6 @@ def run_pipeline_for_dataset(
         gender_class_names=list(data_loaders.gender_label_encoder.classes_),
     )
 
-    # Zapis mapowania indeks -> etykieta, aby wyniki były w pełni odtwarzalne.
     with open(output_dir / "label_mapping.json", "w", encoding="utf-8") as f:
         json.dump({i: name for i, name in enumerate(class_names)}, f, indent=2)
     _save_run_config(
@@ -333,28 +325,28 @@ def run_combined_pipeline(
     deterministic: bool = False,
     results_root: Path | None = None,
 ) -> None:
-    """Uruchamia wszystkie wybrane modele na POLACZONYCH danych
-    z czterech datasetow (TESS+RAVDESS+SAVEE+CREMA-D).
+    """Uruchamia wszystkie wybrane modele na POŁĄCZONYCH danych
+    z czterech datasetów (TESS+RAVDESS+SAVEE+CREMA-D).
 
-    Kazdy zbior jest dzielony na train/val/test OSOBNO przed
-    polaczeniem (patrz `dataset.build_combined_dataloaders`). Wszystkie
-    datasety sa filtrowane do 6 wspolnych klas emocji (bez Surprise).
-    Wyniki zapisywane sa w <results_root>/<MODEL>/ (domyslnie
+    Każdy zbiór jest dzielony na train/val/test OSOBNO przed
+    połączeniem (patrz `dataset.build_combined_dataloaders`). Wszystkie
+    datasety są filtrowane do 6 wspólnych klas emocji (bez Surprise).
+    Wyniki zapisywane są w <results_root>/<MODEL>/ (domyślnie
     results/combined/<MODEL>/).
 
     Args:
         model_names: Lista kluczy architektur do wytrenowania.
-        dataset_root_paths: Mapa `{dataset: sciezka}` (surowa lub
-            preprocessed, zaleznie od `main`).
+        dataset_root_paths: Mapa `{dataset: ścieżka}` (surowa lub
+            preprocessed, zależnie od `main`).
         audio_config: Konfiguracja audio.
         augmentation_config: Konfiguracja augmentacji.
         training_config: Hiperparametry treningu.
         batch_size: Rozmiar batcha.
-        seed: Ziarno treningu, ustawiane od nowa przed KAZDYM modelem
-            (razem z nowym loaderem treningowym), wiec wynik modelu nie
-            zalezy od tego, jakie modele trenowano przed nim.
-        deterministic: Czy wymusic deterministyczne algorytmy CUDA.
-        results_root: Katalog grupy wynikow (patrz `results_group_dir`).
+        seed: Ziarno treningu, ustawiane od nowa przed KAŻDYM modelem
+            (razem z nowym loaderem treningowym), więc wynik modelu nie
+            zależy od tego, jakie modele trenowano przed nim.
+        deterministic: Czy wymusić deterministyczne algorytmy CUDA.
+        results_root: Katalog grupy wyników (patrz `results_group_dir`).
     """
     if results_root is None:
         results_root = results_group_dir(True, False, False)
@@ -425,45 +417,44 @@ def main(
     deterministic: bool = False,
     early_stopping_patience: int = DEFAULT_PATIENCE,
 ) -> None:
-    """Glowny punkt wejscia pipeline'u.
+    """Główny punkt wejścia pipeline'u.
 
     Dwa tryby pracy:
-    1. Per-dataset (domyslny, combined=False):
-       Kazdy model trenowany niezaleznie na kazdym datasecie.
+    1. Per-dataset (domyślny, combined=False):
+       Każdy model trenowany niezależnie na każdym datasecie.
        Wyniki w results/per_dataset<WARIANT>/<DATASET>/<MODEL>/.
 
     2. Combined (combined=True):
-       Wszystkie datasety laczone w jeden zbior (6 wspolnych klas).
-       Kazdy model trenowany raz na polaczonych danych.
+       Wszystkie datasety łączone w jeden zbiór (6 wspólnych klas).
+       Każdy model trenowany raz na połączonych danych.
        Wyniki w results/combined<WARIANT>/<MODEL>/.
 
     Args:
         model_names: Lista kluczy architektur do przetestowania.
             None = wszystkie.
-        dataset_names: Lista datasetow (ignorowane gdy combined=True).
-        combined: Czy uzyc trybu polaczonych danych.
-        use_preprocessed: Czy czytac dane z `data_preprocessed/`
-            (VAD + preemfaza) zamiast surowych `data/`. Wymaga wczesniejszego
+        dataset_names: Lista datasetów (ignorowane, gdy combined=True).
+        combined: Czy użyć trybu połączonych danych.
+        use_preprocessed: Czy czytać dane z `data_preprocessed/`
+            (VAD + preemfaza) zamiast surowych `data/`. Wymaga wcześniejszego
             uruchomienia `preprocess_data.py`.
         use_deltas: Czy dodać cechy delta i delta-delta (3 kanały wejściowe)
             obok statycznego Mel-spektrogramu.
-        num_epochs: Maksymalna liczba epok treningu (early stopping moze
-            zakonczyc trening wczesniej).
+        num_epochs: Maksymalna liczba epok treningu (early stopping może
+            zakończyć trening wcześniej).
         batch_size: Rozmiar batcha DataLoaderow.
-        seed: Ziarno treningu (wagi, kolejnosc batchy, augmentacja).
-            Podzial train/val/test zawsze uzywa `SPLIT_SEED`, wiec test
-            jest ten sam dla kazdego seeda. Wyniki dla seeda innego niz
-            domyslny trafiaja do podfolderu `seed_<N>/`.
-        deterministic: Czy wymusic deterministyczne algorytmy CUDA
+        seed: Ziarno treningu (wagi, kolejność batchy, augmentacja).
+            Podział train/val/test zawsze używa `SPLIT_SEED`, więc test
+            jest ten sam dla każdego seeda. Wyniki dla seeda innego niż
+            domyślny trafiają do podfolderu `seed_<N>/`.
+        deterministic: Czy wymusić deterministyczne algorytmy CUDA
             (wolniej, ale ten sam seed daje ten sam wynik).
         early_stopping_patience: Liczba epok bez poprawy val_loss, po
-            ktorej trening jest przerywany. Wartosc inna niz
-            `DEFAULT_PATIENCE` -> katalog wynikow z dopiskiem `_patience<N>`.
-            W trybie deterministycznym przebieg z wieksza cierpliwoscia
-            jest dokladnym przedluzeniem przebiegu z mniejsza (ten sam
+            której trening jest przerywany. Wartość inna niż
+            `DEFAULT_PATIENCE` -> katalog wyników z dopiskiem `_patience<N>`.
+            W trybie deterministycznym przebieg z większą cierpliwością
+            jest dokładnym przedłużeniem przebiegu z mniejszą (ten sam
             seed = te same pierwsze epoki).
     """
-    # Wybor korzenia danych: surowe vs preprocessed (VAD + preemfaza).
     data_root = PREPROCESSED_DATA_ROOT if use_preprocessed else RAW_DATA_ROOT
     dataset_root_paths = _build_root_paths(data_root)
     results_root = results_group_dir(

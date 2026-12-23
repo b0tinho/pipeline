@@ -176,8 +176,6 @@ def parse_cremad_filename(file_path: Path) -> Optional[str]:
 
 
 # Rejestr parserów - klucz to nazwa datasetu używana w całym pipeline'ie.
-# Dzięki temu rejestrowi `load_dataset_dataframe` może pozostać w pełni
-# generyczna względem konkretnego datasetu.
 DATASET_PARSERS: Dict[str, Callable[[Path], Optional[str]]] = {
     "TESS": parse_tess_filename,
     "RAVDESS": parse_ravdess_filename,
@@ -189,14 +187,9 @@ DATASET_PARSERS: Dict[str, Callable[[Path], Optional[str]]] = {
 # ---------------------------------------------------------------------------
 # Mapowanie emocji precyzyjnych ("fine") na kategorie zgrubne ("coarse")
 # ---------------------------------------------------------------------------
-# Wykorzystywane przez `dataset.build_dataloaders` do automatycznego
-# wyprowadzenia pomocniczej etykiety zgrubnej - potrzebnej do treningu
-# modeli hierarchicznych/wielozadaniowych (patrz `model.HierarchicalMultiTaskCRNN`
-# oraz połączona funkcja straty w `engine.train_model`). Żaden z czterech
-# datasetów nie definiuje własnej hierarchii emocji, więc etykieta zgrubna
-# jest wyprowadzana deterministycznie z etykiety precyzyjnej - bez potrzeby
-# dodatkowej ręcznej anotacji - na podstawie ugruntowanego w literaturze SER
-# podziału emocji według walencji (valence):
+# Pomocnicza etykieta zgrubna dla modelu hierarchicznego
+# (`model.HierarchicalMultiTaskCRNN`). Żaden z datasetów nie ma własnej
+# hierarchii emocji, więc etykietę wyprowadzamy z emocji wg walencji:
 #   - Negative: Angry, Disgust, Fear, Sad
 #   - Positive: Happy, Surprise
 #   - Neutral:  Neutral, Calm
@@ -254,7 +247,7 @@ def parse_tess_gender(file_path: Path) -> Optional[str]:
     """Wyciąga płeć z nazwy pliku TESS (pierwszy token prefixu aktora).
 
     Prefiks pierwszego tokena: OAF/YAF -> Female. Dla nietypowych
-    nazw plikow (np. \"OA_bite_neutral.wav\" zamiast \"OAF_...\")
+    nazw plików (np. \"OA_bite_neutral.wav\" zamiast \"OAF_...\")
     fallback do nazwy folderu nadrzędnego.
     """
     stem = file_path.stem.upper()

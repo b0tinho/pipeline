@@ -113,7 +113,7 @@ class DSCNNEmotionClassifier(nn.Module):
     def forward(self, x: torch.Tensor) -> torch.Tensor:
         """
         Args:
-            x: Tensor wejściowy o kształcie (batch, 1, n_features, n_frames).
+            x: Tensor wejściowy o kształcie (batch, C, n_features, n_frames).
 
         Returns:
             Logity o kształcie (batch, num_classes).
@@ -231,7 +231,7 @@ class HeadFusionACNN(nn.Module):
     def forward(self, x: torch.Tensor) -> torch.Tensor:
         """
         Args:
-            x: Tensor wejściowy o kształcie (batch, 1, n_features, n_frames).
+            x: Tensor wejściowy o kształcie (batch, C, n_features, n_frames).
 
         Returns:
             Logity o kształcie (batch, num_classes).
@@ -271,7 +271,7 @@ class KumbharLSTMClassifier(nn.Module):
     W przeciwieństwie do pozostałych modeli w tym module, ta
     architektura operuje na cechach jako sekwencji wektorów w czasie
     (`(batch, n_frames, n_features)`), a nie jako dwuwymiarowej "mapie
-    obrazu" `(batch, 1, n_features, n_frames)`. Aby zachować zgodność z
+    obrazu" `(batch, C, n_features, n_frames)`. Aby zachować zgodność z
     resztą pipeline'u, `forward()` automatycznie konwertuje tensor
     wejściowy do wymaganego układu wymiarów.
     """
@@ -528,7 +528,7 @@ class HierarchicalMultiTaskCRNN(nn.Module):
         """Pełny przebieg hierarchiczny, zwracający obie głowy klasyfikacyjne.
 
         Args:
-            x: Tensor wejściowy (batch, 1, n_features, n_frames).
+            x: Tensor wejściowy (batch, C, n_features, n_frames).
 
         Returns:
             Krotka `(coarse_logits, fine_logits)` o kształtach
@@ -563,7 +563,7 @@ class HierarchicalMultiTaskCRNN(nn.Module):
         zgodność z jednozadaniową pętlą treningową `engine.py`.
 
         Args:
-            x: Tensor wejściowy (batch, 1, n_features, n_frames).
+            x: Tensor wejściowy (batch, C, n_features, n_frames).
 
         Returns:
             Logity o kształcie (batch, num_classes).
@@ -702,8 +702,8 @@ class GenderAwareSERModel(nn.Module):
             raise ValueError(f"Nieznana fuzja: {self.fusion}")
 
         # Kolejność tworzenia warstw (cnn, lstm, gender_head, emotion_head)
-        # jest taka sama jak przed dodaniem wariantów, więc przy tym samym
-        # seedzie `gender_aware` dostaje identyczne wagi początkowe.
+        # jest stała, więc przy tym samym seedzie wszystkie warianty
+        # dostają identyczne wagi początkowe wspólnych warstw.
         self.cnn, self.lstm = _build_cnn_lstm(
             input_channels, input_freq_dim, lstm_hidden_size
         )
@@ -719,8 +719,8 @@ class GenderAwareSERModel(nn.Module):
         emotion_in = lstm_hidden_size + 2 if self.fusion == "concat" else lstm_hidden_size
         self.emotion_head = _build_emotion_head(emotion_in, num_classes)
 
-        # Warstwy dodatkowe tylko dla wariantów - tworzone po pozostałych,
-        # żeby nie zmieniać losowania wag modelu wyjściowego.
+        # Warstwy dodatkowe wariantów - tworzone na końcu, żeby nie
+        # zmieniać losowania wag wspólnych warstw.
         if self.pooling == "attention":
             self.attention = AttentionLayer(hidden_size=lstm_hidden_size)
         if self.fusion == "film":
@@ -743,7 +743,7 @@ class GenderAwareSERModel(nn.Module):
         """Pełny przebieg dwugłowicowy.
 
         Args:
-            x: Tensor wejściowy (batch, 1, n_features, n_frames).
+            x: Tensor wejściowy (batch, C, n_features, n_frames).
 
         Returns:
             Krotka `(gender_logits, emotion_logits)` o kształtach
@@ -769,7 +769,7 @@ class GenderAwareSERModel(nn.Module):
         """Zwraca tylko logity emocji (zgodność z kontraktem pipeline'u).
 
         Args:
-            x: Tensor wejściowy (batch, 1, n_features, n_frames).
+            x: Tensor wejściowy (batch, C, n_features, n_frames).
 
         Returns:
             Logity emocji o kształcie (batch, num_classes).
@@ -855,7 +855,7 @@ def build_model(
     Wszystkie modele zarejestrowane w `MODEL_REGISTRY` przyjmują ten
     sam, ujednolicony interfejs konstruktora (`num_classes`,
     `input_freq_dim`, ...) oraz ten sam kontrakt `forward()` (wejście:
-    `(batch, 1, n_features, n_frames)`, wyjście: `(batch, num_classes)`),
+    `(batch, C, n_features, n_frames)`, wyjście: `(batch, num_classes)`),
     dzięki czemu mogą być używane wymiennie w
     `main.run_pipeline_for_dataset` bez zmian w reszcie pipeline'u.
 

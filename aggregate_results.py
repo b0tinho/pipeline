@@ -1,31 +1,31 @@
 #!/usr/bin/env python
 """
-Zbiera wyniki z wielu seedow do tabeli "srednia +- odchylenie standardowe".
+Zbiera wyniki z wielu seedów do tabeli "średnia ± odchylenie standardowe".
 
-Przeszukuje katalog wynikow (domyslnie `results/`) w poszukiwaniu
-przebiegow (folderow z `classification_report.json`) i grupuje je po
+Przeszukuje katalog wyników (domyślnie `results/`) w poszukiwaniu
+przebiegów (folderów z `classification_report.json`) i grupuje je po
 eksperymencie (np. `combined_deltas/gender_aware`,
-`per_dataset/TESS/lstm`). Przebiegi z roznymi seedami tego samego
-eksperymentu leza w podfolderach `seed_<N>/` (patrz `ser_pipeline/main.py`).
+`per_dataset/TESS/lstm`). Przebiegi z różnymi seedami tego samego
+eksperymentu leżą w podfolderach `seed_<N>/` (patrz `ser_pipeline/main.py`).
 
-Liczone sa tylko przebiegi z zapisanymi ustawieniami (`run_config.json`).
+Liczone są tylko przebiegi z zapisanymi ustawieniami (`run_config.json`).
 
-Uzycie:
+Użycie:
     python aggregate_results.py                     # results/
     python aggregate_results.py inny_katalog        # inny katalog
     python aggregate_results.py --seeds 1,2,3       # tylko wybrane seedy
     python aggregate_results.py --csv summary.csv   # zapis do CSV
 
 Kolumny:
-    n       liczba przebiegow (seedow) w grupie
-    acc     accuracy testowe, srednia +- odch. std. (probkowe, ddof=1)
-    F1      macro F1 testowe, srednia +- odch. std.
-    best_ep srednia epoka najlepszej val_loss (zapisany checkpoint)
-    stop_ep srednia epoka zakonczenia treningu (early stopping lub limit)
-    gender  accuracy glowicy plci (tylko modele z gender_head)
-    emo_F   accuracy emocji na nagraniach kobiet  (z `gender_report.json`,
-    emo_M   accuracy emocji na nagraniach mezczyzn  sekcja `emotion_by_gender`;
-    gap_FM  emo_F - emo_M                           jesli jest zapisana)
+    n       liczba przebiegów (seedów) w grupie
+    acc     accuracy testowe, średnia ± odch. std. (próbkowe, ddof=1)
+    F1      macro F1 testowe, średnia ± odch. std.
+    best_ep średnia epoka najlepszej val_loss (zapisany checkpoint)
+    stop_ep średnia epoka zakończenia treningu (early stopping lub limit)
+    gender  accuracy głowicy płci (tylko modele z gender_head)
+    emo_F   accuracy emocji na nagraniach kobiet     (z `gender_report.json`,
+    emo_M   accuracy emocji na nagraniach mężczyzn   sekcja `emotion_by_gender`,
+    gap_FM  emo_F - emo_M                            jeśli jest zapisana)
 """
 
 from __future__ import annotations
@@ -125,7 +125,7 @@ def collect_runs(root: Path, seeds: set[int] | None) -> list[RunResult]:
 
 
 def _mean_std(values: list[float], digits: int = 3) -> str:
-    """Formatuje "srednia +- odch. std."; dla jednej wartosci sama wartosc."""
+    """Formatuje "średnia ± odch. std."; dla jednej wartości sama wartość."""
     values = [v for v in values if v is not None]
     if not values:
         return "-"
@@ -140,7 +140,7 @@ def _mean(values: list, digits: int = 1) -> str:
     return f"{statistics.mean(values):.{digits}f}" if values else "-"
 
 
-# Ustawienia, ktore powinny byc wspolne dla wszystkich seedow jednej grupy.
+# Ustawienia, które powinny być wspólne dla wszystkich seedów jednej grupy.
 _CONSISTENCY_KEYS = (
     "num_epochs", "batch_size", "deterministic", "split_seed",
     "early_stopping_patience",
@@ -148,12 +148,12 @@ _CONSISTENCY_KEYS = (
 
 
 def _epoch_caps_equivalent(items: list[RunResult]) -> bool:
-    """Czy rozny limit epok w grupie nie mial wplywu na wyniki.
+    """Czy różny limit epok w grupie nie miał wpływu na wyniki.
 
-    Brak harmonogramu lr, wiec przebieg zatrzymany przez early stopping
-    PRZED swoim limitem bylby identyczny przy dowolnym wiekszym limicie
-    (w trybie deterministycznym). Rozny limit ma znaczenie tylko wtedy,
-    gdy przebieg z mniejszym limitem w niego trafil.
+    Brak harmonogramu lr, więc przebieg zatrzymany przez early stopping
+    PRZED swoim limitem byłby identyczny przy dowolnym większym limicie
+    (w trybie deterministycznym). Różny limit ma znaczenie tylko wtedy,
+    gdy przebieg z mniejszym limitem w niego trafił.
     """
     caps = [r.config.get("num_epochs") for r in items]
     if any(c is None for c in caps):
@@ -212,7 +212,7 @@ _COLUMNS = (
 
 
 def print_table(rows: list[dict]) -> None:
-    """Wypisuje tabele, osobno dla kazdej grupy; modele wg sredniej acc."""
+    """Wypisuje tabele, osobno dla każdej grupy; modele wg średniej acc."""
     groups: dict[str, list[dict]] = {}
     for row in rows:
         groups.setdefault(row["group"], []).append(row)

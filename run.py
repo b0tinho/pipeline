@@ -1,26 +1,26 @@
 #!/usr/bin/env python
 """
-Punkt wejscia do uruchomienia pipeline'u SER.
+Punkt wejścia do uruchomienia pipeline'u SER.
 
-Uzycie:
+Użycie:
     python run.py [opcje]
 
 Opcje:
-    --models MODEL1,MODEL2    Tylko wybrane modele (domyslnie: wszystkie)
-    --datasets DS1,DS2        Tylko wybrane datasety (domyslnie: wszystkie)
-    --combined                Tryb polaczonych danych (6 klas)
+    --models MODEL1,MODEL2    Tylko wybrane modele (domyślnie: wszystkie)
+    --datasets DS1,DS2        Tylko wybrane datasety (domyślnie: wszystkie)
+    --combined                Tryb połączonych danych (6 klas)
     --preprocessed            Czytaj dane z data_preprocessed/ (VAD+preemfaza)
     --deltas                  3 kanały wejściowe (statyka + delta + delta-delta)
-    --epochs N                Liczba epok (domyslnie: 50)
-    --batch-size N            Rozmiar batcha (domyslnie: 32)
-    --seed N                  Ziarno treningu (domyslnie: 42); podzial danych
+    --epochs N                Liczba epok (domyślnie: 50)
+    --batch-size N            Rozmiar batcha (domyślnie: 32)
+    --seed N                  Ziarno treningu (domyślnie: 42); podział danych
                               jest zawsze ten sam, inny seed -> podfolder seed_<N>/
     --deterministic           Deterministyczne algorytmy CUDA (wolniej, ale
                               ten sam seed daje ten sam wynik)
-    --patience N              Cierpliwosc early stopping (domyslnie: 7); inna
-                              wartosc -> katalog wynikow z dopiskiem _patience<N>
+    --patience N              Cierpliwość early stopping (domyślnie: 7); inna
+                              wartość -> katalog wyników z dopiskiem _patience<N>
 
-Przyklady:
+Przykłady:
     python run.py
     python run.py --combined
     python run.py --preprocessed

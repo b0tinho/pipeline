@@ -137,13 +137,9 @@ def _run_one_epoch(
     correct = 0
     total = 0
 
-    # Jednorazowe wykrycie typu pomocniczego targetu. Zamiast
-    # korzystac z dummy forwarda (ktory wymagalby dopasowania
-    # wymiaru tensoru testowego do konkretnego modelu), sprawdzamy
-    # liczbe neuronow wyjsciowych ostatniej warstwy liniowej
-    # pomocniczej glowy: 2 -> gender (Female/Male),
-    # 3 -> coarse/valence.
-    aux_head_dim = 1  # fallback: uzyjemy coarse (3 klasy)
+    # Typ pomocniczego zadania rozpoznajemy po liczbie wyjść ostatniej
+    # warstwy liniowej głowicy pomocniczej: 2 -> płeć, 3 -> walencja.
+    aux_head_dim = 1
     if is_multitask:
         if hasattr(model, "gender_head"):
             last_linear = None
@@ -333,11 +329,7 @@ def evaluate_and_report(
 
     with torch.no_grad():
         for features, labels, _coarse_labels, gender_labels in test_loader:
-            # Etykieta zgrubna (`_coarse_labels`) jest ignorowana - finalna
-            # ewaluacja jest zawsze raportowana względem rzeczywistej
-            # taksonomii klas datasetu (`model(features)` zwraca logity
-            # zadania precyzyjnego dla wszystkich modeli - patrz kontrakt
-            # `forward()` w `model.py`).
+            # Ocena zawsze względem pełnych klas emocji datasetu.
             features = features.to(device)
             if has_gender_head:
                 gender_logits, outputs = model.forward_multitask(features)
