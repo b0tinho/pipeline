@@ -51,7 +51,6 @@ pipeline/
 ├── preprocess_data.py           # uruchamianie VAD i preemfazy
 ├── aggregate_results.py         # średnia ± odchylenie standardowe z wielu ziaren
 ├── trening_*.bat                # skrypty wsadowe serii eksperymentów (Windows)
-├── install.bat / install.sh     # instalacja środowiska
 └── requirements.txt
 ```
 
@@ -60,22 +59,16 @@ pipeline/
 Wymagany Python 3.10+ (eksperymenty liczono na Pythonie 3.14).
 
 ```bash
-install.bat      # Windows
-./install.sh     # Linux
-```
-
-Skrypt tworzy środowisko wirtualne `venv/`, instaluje PyTorch 2.14.1
-(z CUDA 12.6, jeśli wykryje kartę NVIDIA, w przeciwnym razie wersję CPU)
-oraz pozostałe zależności z `requirements.txt`. Wersje bibliotek, od
-których zależą wartości cech (librosa, numba, numpy), są przypięte,
-ponieważ ich zmiana może zmienić wyniki.
-
-Instalacja ręczna:
-
-```bash
+python -m venv venv
+venv\Scripts\activate          # Linux: source venv/bin/activate
 pip install torch==2.14.1 --index-url https://download.pytorch.org/whl/cu126
 pip install -r requirements.txt
 ```
+
+Bez karty NVIDIA zamiast trzeciego polecenia wystarczy
+`pip install torch==2.14.1` (wersja CPU). Wersje bibliotek, od których
+zależą wartości cech (librosa, numba, numpy), są przypięte, ponieważ ich
+zmiana może zmienić wyniki.
 
 ## Przygotowanie danych
 

@@ -207,8 +207,8 @@ def train_model(
     np. `model.HierarchicalMultiTaskCRNN`) strata treningowa i
     walidacyjna jest automatycznie liczona jako połączenie strat zadania
     zgrubnego i precyzyjnego, zgodnie z `training_config.multitask_alpha`
-    (patrz `_run_one_epoch`). Dla pozostałych modeli zachowanie jest
-    identyczne jak dotychczas (zwykła strata jednozadaniowa).
+    (patrz `_run_one_epoch`). Pozostałe modele uczone są zwykłą stratą
+    jednozadaniową.
 
     Args:
         model: Model do wytrenowania (przenoszony na `training_config.device`).

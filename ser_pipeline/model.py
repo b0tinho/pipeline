@@ -636,7 +636,7 @@ class GenderAwareSERModel(nn.Module):
     klasyfikacją emocji (gender-aware feature fusion).
 
     Adaptacja do pipeline'u:
-        1. Zahardkowane `cnn_out_features = 64 * 16` (dla mapy wejściowej
+        1. Zakodowane na stałe `cnn_out_features = 64 * 16` (dla mapy wejściowej
            128 pasm Mel w oryginalnym rozmiarze) zastąpiono wyliczeniem
            dynamicznym z `input_freq_dim`.
         2. `forward()` zwraca logity emocji (zgodność z pętlą
@@ -662,8 +662,8 @@ class GenderAwareSERModel(nn.Module):
     CREMA-D oraz zbiorze łączonym.
 
     Warianty (podklasy niżej, osobne klucze w `MODEL_REGISTRY`) zmieniają
-    tylko trzy ustawienia klasy; dla `gender_aware` mają one wartości
-    wyjściowe, więc model działa dokładnie tak jak wcześniej:
+    tylko trzy ustawienia klasy (dla `gender_aware` mają one wartości
+    domyślne):
         - `detach_gender`: czy odciąć gradient straty emocji od głowicy
           płci (prawdopodobieństwa płci trafiają do głowicy emocji jako
           stałe, a głowicę płci uczy tylko strata płci);
